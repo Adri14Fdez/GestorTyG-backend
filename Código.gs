@@ -1,4 +1,4 @@
-const VERSION_BACKEND = 15;
+const VERSION_BACKEND = 16;
 const DESPLIEGUE = "manual";
 const CLAVE_TOKEN = "TOKEN_SECRETO";
 const NOMBRE_HOJA = "Gastos";
@@ -268,6 +268,7 @@ const SEGUNDOS_CACHE_ACTIVADORES = 3600;
 const ACTIVADORES = { pasos: "sincronizarPasos", correos: "clasificarCorreos" };
 const MODULO_ACTIVADOR = { pasos: "salud", correos: "correos" };
 const ERROR_INICIALIZAR = "Este backend ya está configurado. Conéctate con su token o desde «Conectar otro dispositivo» en un aparato que ya lo use";
+const ERROR_JSON = "El contenido no es un JSON válido";
 const CLAVES_SECRETAS = [CLAVE_TOKEN, "GEMINI_API_KEY", "HEALTH_CLIENT_ID", "HEALTH_CLIENT_SECRET", "HEALTH_REFRESH_TOKEN"];
 let PERF = null;
 let FRESCO = false;
@@ -288,29 +289,25 @@ function doPost(e) {
       datos = JSON.parse(limpio);
     }
 
-    const app = limpiarVarMacro(datos.app);
-    const titulo = limpiarVarMacro(datos.titulo);
-    const cuerpoCorto = limpiarVarMacro(datos.texto);
-    const cuerpoLargo = limpiarVarMacro(datos.texto_largo);
-
-    console.log("Recibido:", JSON.stringify({
-      accion: datos.accion || "notificacion",
-      app: app,
-      titulo: titulo,
-      texto: cuerpoCorto,
-      texto_largo: cuerpoLargo,
-      tiene_token: Boolean(datos.token)
-    }));
-
     if (datos.accion === "inicializar" && !(e && e.parameter && e.parameter.token)) {
       return responderJSON(inicializar(datos));
     }
 
+    const app = limpiarVarMacro(datos.app);
     if (!tokenValido(datos.token)) {
       console.log("Descartado: Token inválido");
       if (!datos.accion || datos.accion === "apuntar_sueno") registrarRechazo(app, "Token inválido");
       return responderJSON({ ok: false, error: "Token inválido" });
     }
+
+    const titulo = limpiarVarMacro(datos.titulo);
+    const cuerpoCorto = limpiarVarMacro(datos.texto);
+    const cuerpoLargo = limpiarVarMacro(datos.texto_largo);
+    console.log("Recibido:", JSON.stringify({
+      accion: textoSeguro(datos.accion, 40) || "notificacion",
+      app: textoSeguro(app, 40),
+      caracteres: titulo.length + cuerpoCorto.length + cuerpoLargo.length
+    }));
 
     const modulo = MODULO_ACCION[datos.accion];
     if (modulo && !moduloEncendido(null, modulo)) {
@@ -481,7 +478,7 @@ function doPost(e) {
     entrada.titulo = ocultarNumeros(textoCompleto);
     const importeLimpio = importeNotificacion(textoCompleto);
     if (importeLimpio === null) {
-      console.log("Descartado: Sin importe detectado ->", ocultarNumeros(textoCompleto));
+      console.log("Descartado: Sin importe detectado");
       registrarEntrada(entrada, "descartado", "Sin importe detectado");
       return responderJSON({ ok: true, ignorado: true, motivo: "Sin importe detectado" });
     }
@@ -541,10 +538,12 @@ function doPost(e) {
     console.log("Guardado OK:", importeLimpio, banco, categoria, ia ? "IA " + ia.confianza : "");
     return responderJSON({ ok: true, importe: importeLimpio, banco: banco, categoria: categoria, apartado: apartado, ia: ia ? ia.confianza : null });
   } catch (err) {
-    console.error("Error en doPost:", err);
-    if (entrada) registrarEntrada(entrada, "error", err.message);
-    else if (err && err.name === "SyntaxError") registrarRechazo("", "El contenido no es un JSON válido");
-    return responderJSON({ ok: false, error: err.message });
+    const esJSON = !entrada && err && err.name === "SyntaxError";
+    const mensaje = esJSON ? ERROR_JSON : String(err && err.message || err);
+    console.error("Error en doPost:", mensaje);
+    if (entrada) registrarEntrada(entrada, "error", mensaje);
+    else if (esJSON) registrarRechazo("", ERROR_JSON);
+    return responderJSON({ ok: false, error: mensaje });
   }
 }
 
@@ -730,6 +729,7 @@ function prepararHojas(activos) {
 }
 
 function inicializar(datos) {
+  if (String(propiedadScript(CLAVE_TOKEN) || "").trim() && !tokenValido(datos && datos.token)) return { ok: false, error: ERROR_INICIALIZAR };
   return conBloqueo(() => {
     const propiedades = PropertiesService.getScriptProperties();
     const existente = String(propiedades.getProperty(CLAVE_TOKEN) || "").trim();
@@ -2871,7 +2871,11 @@ function leerFilas(hoja) {
 
 function reescribir(hoja, filasPrevias, nuevas, columnas) {
   if (filasPrevias > 0) hoja.getRange(2, 1, filasPrevias, columnas).clearContent();
-  if (nuevas.length > 0) hoja.getRange(2, 1, nuevas.length, columnas).setValues(nuevas.map(f => f.slice(0, columnas)));
+  if (nuevas.length > 0) hoja.getRange(2, 1, nuevas.length, columnas).setValues(nuevas.map(f => protegerFila(f.slice(0, columnas))));
+}
+
+function protegerFila(fila) {
+  return fila.map(v => typeof v === "string" && /^[=+\-@]/.test(v) ? "'" + v : v);
 }
 
 function hojaConCabecera(nombre, cabecera) {
@@ -3794,11 +3798,11 @@ function editarHabitos(datos) {
     if (faltan > 0) hoja.insertColumnsAfter(hoja.getMaxColumns(), faltan);
     const anterior = cruda.concat(new Array(cabecera.length - cruda.length).fill(""));
     copiaDiaria({ presupuesto: config.presupuesto, ahorro: config.ahorro, perfil: previo });
-    hoja.getRange(1, 1, 1, cabecera.length).setValues([cabecera]);
+    hoja.getRange(1, 1, 1, cabecera.length).setValues([protegerFila(cabecera)]);
     try {
       escribirConfig({ presupuesto: config.presupuesto, ahorro: config.ahorro, perfil: limpio });
     } catch (err) {
-      hoja.getRange(1, 1, 1, cabecera.length).setValues([anterior]);
+      hoja.getRange(1, 1, 1, cabecera.length).setValues([protegerFila(anterior)]);
       SpreadsheetApp.flush();
       olvidarPerfil();
       throw err;
@@ -4543,7 +4547,7 @@ function corregirNombresBizum() {
       cambios++;
       return [corregido];
     });
-    if (cambios) rango.setValues(nuevos);
+    if (cambios) rango.setValues(nuevos.map(protegerFila));
     console.log("Conceptos de Bizum corregidos:", cambios);
     return cambios;
   });
@@ -5146,7 +5150,7 @@ function corregirCorreo(datos) {
     }
     valores[8] = prioridadPorCategoria(valores[7], valores[9]);
     valores[14] = true;
-    rango.setValues([valores]);
+    rango.setValues([protegerFila(valores)]);
     try {
       etiquetarHilo(GmailApp.getThreadById(id), valores[7], etiquetasGmailCorreo());
     } catch (err) {
