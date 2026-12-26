@@ -1,4 +1,4 @@
-const VERSION_BACKEND = 16;
+const VERSION_BACKEND = 17;
 const DESPLIEGUE = "manual";
 const CLAVE_TOKEN = "TOKEN_SECRETO";
 const NOMBRE_HOJA = "Gastos";
@@ -148,7 +148,7 @@ const AVISO_PERIODICO = 14;
 const MAX_AVISO_PERIODICO = 60;
 const CAMPOS_AMPLIADOS = {
   presupuesto: ["reembolsos_descartados", "periodicos", "periodicos_descartados", "resumenes", "historico_ciclos", "cuadre"],
-  ahorro: ["tin_revisado"],
+  ahorro: ["tin_revisado", "traspasos"],
   perfil: []
 };
 const MAX_IGNORADOS = 200;
@@ -2573,6 +2573,25 @@ function limpiarDescartados(lista) {
     .slice(-MAX_DESCARTADOS);
 }
 
+function limpiarTraspasos(lista) {
+  const vistos = {};
+  return (Array.isArray(lista) ? lista : [])
+    .map(x => {
+      const o = x && typeof x === "object" ? x : {};
+      return {
+        entrada: esIdMovimiento(o.entrada) ? String(o.entrada) : "",
+        ingreso: esIdMovimiento(o.ingreso) ? String(o.ingreso) : "",
+        importe: numeroEntre(o.importe, 0, MAX_OBJETIVO)
+      };
+    })
+    .filter(x => {
+      if (!x.entrada || x.importe === null || vistos[x.entrada]) return false;
+      vistos[x.entrada] = true;
+      return true;
+    })
+    .slice(-MAX_DESCARTADOS);
+}
+
 function limpiarAhorro(objeto, previo) {
   const o = objeto && typeof objeto === "object" ? objeto : {};
   const p = previo && typeof previo === "object" ? previo : {};
@@ -2590,6 +2609,7 @@ function limpiarAhorro(objeto, previo) {
     metas: limpiarMetas(o.metas),
     cubiertos: limpiarCubiertos(o.cubiertos !== undefined ? o.cubiertos : p.cubiertos),
     descartados: limpiarDescartados(o.descartados !== undefined ? o.descartados : p.descartados),
+    traspasos: limpiarTraspasos(o.traspasos !== undefined ? o.traspasos : p.traspasos),
     tin_revisado: limpiarMes(o.tin_revisado !== undefined ? o.tin_revisado : p.tin_revisado)
   };
 }
