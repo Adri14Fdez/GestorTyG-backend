@@ -1,4 +1,4 @@
-const VERSION_BACKEND = 17;
+const VERSION_BACKEND = 18;
 const DESPLIEGUE = "manual";
 const CLAVE_TOKEN = "TOKEN_SECRETO";
 const NOMBRE_HOJA = "Gastos";
@@ -47,6 +47,12 @@ const CLAVE_PRESUPUESTO = "PRESUPUESTO_CONFIG";
 const APARTADOS = ["Transporte", "Regalos", "Ocio", "Snacks"];
 const DIA_INICIO_DEFECTO = 27;
 const MAX_CIERRES = 60;
+const MAX_CORRECCIONES = 120;
+const MAX_NOMINAS = 60;
+const MAX_TRAMOS_CUOTA = 24;
+const MAX_ANCLAS = 24;
+const DIAS_NOMINA_REPETIDA = 20;
+const DIAS_NOMINA_ATRAS = 60;
 const MAX_RESUMENES = 24;
 const MAX_CATEGORIAS_RESUMEN = 30;
 const MAX_IMPORTE_RESUMEN = 10000000;
@@ -73,7 +79,7 @@ const MAX_TEXTO_APUNTE = 1500;
 const MAX_IMPORTE_APUNTE = 100000;
 const BANCOS_FIJOS_APUNTE = ["Efectivo", "Otro"];
 const ORIGEN_APUNTE = "Apuntar";
-const ACCIONES_ENVIO = ["guardar_apunte", "completar_tarea", "marcar_habito", "marcar_revisado", "leer_correo"];
+const ACCIONES_ENVIO = ["guardar_apunte", "completar_tarea", "marcar_habito", "marcar_revisado", "leer_correo", "confirmar_nomina"];
 const CLAVE_ENVIOS = "ENVIOS_RECIENTES";
 const MAX_ENVIOS = 150;
 const SEGUNDOS_ENVIO_CURSO = 120;
@@ -98,6 +104,9 @@ const URL_PASOS_GOOGLE_HEALTH = "https://health.googleapis.com/v4/users/me/dataT
 const URL_TOKEN_GOOGLE = "https://oauth2.googleapis.com/token";
 const CLAVE_CACHE_TOKEN_SALUD = "token_salud";
 const NOMINA = /\b(?:nomina|nominas|mensualidad|mensualidades)\b/;
+const AVISO_NOMINA = /\bnominas?\b/;
+const NOMINA_LLEGA = /\b(?:ha (?:llegado|entrado|arribat|entrat)|han (?:ingresado|abonado|ingressat|abonat)|recibid[oa]s?|recibiste|has (?:recibido|cobrado|rebut|cobrat)|hemos (?:recibido|ingresado|abonado)|hem (?:rebut|ingressat|abonat)|rebuda|ingresad[oa]s?|ingressad[oa]|abonad[oa]s?|abono|abonament|ingreso|ingres|cobrad[oa]s?|cobrada|ya (?:esta|tienes|puedes)|ja (?:es|tens|pots)|en tu cuenta|al teu compte|disponible)\b/;
+const NOMINA_PROMOCION = /\b(?:anticip\w*|adelant\w*|avanca\w*|domicili\w*|trae(?:r|te|la)?|porta|traslad\w*|gan(?:a|ar|es)|guanya\w*|consigue|aconsegueix|llevate|llevarte|emporta\w*|bonific\w*|prestam\w*|prestec\w*|credit\w*|simula\w*|ofert\w*|promoci\w*|solicita\w*|sin nomina|proxim[ao]s?|proximament|recibiras|cobraras|llegara|arribara|aun no|todavia no|retras\w*)\b/;
 const ORDEN_INVERSION = /\b(?:operacion ejecutada|orden ejecutada|tu orden (?:comprar|vender|de compra|de venta)|orden de (?:compra|venta)|plan de inversion ejecutado|ejecucion del plan de inversion|order executed|savings plan executed)\b/;
 const INTERESES = /\b(?:interes|intereses|interest)\b/;
 const BANCO_PRINCIPAL_DEFECTO = "BBVA";
@@ -249,7 +258,7 @@ const VERSION_PERF = 5;
 const BLOQUES_HUELLA = ["categorias", "gastos", "compartidos", "devoluciones", "tareas", "correos", "correos_info", "listas_tareas", "clases", "presupuesto", "gym", "habitos", "salud", "trabajo", "planes", "tratamientos", "sincronizacion", "perfil"];
 const MODULO_BLOQUE = { gastos: "gastos", compartidos: "gastos", devoluciones: "gastos", tareas: "tareas", listas_tareas: "tareas", correos: "correos", correos_info: "correos", clases: "clases", gym: "gym", habitos: "habitos", salud: "salud", trabajo: "trabajo", planes: "planes", tratamientos: "tratamientos" };
 const MODULO_HOJA = { Gastos: "gastos", Compartidos: "gastos", Devoluciones: "gastos", Gym: "gym", Habitos: "habitos", Salud: "salud", Laser: "tratamientos", Tratamientos: "tratamientos", Correos: "correos" };
-const MODULO_ACCION = { importar_lote: "gastos", editar_movimiento: "gastos", eliminar_movimiento: "gastos", compartir_gasto: "compartidos", asignar_bizum: "compartidos", reembolsar: "gastos", completar_tarea: "tareas", marcar_revisado: "gastos", historico_gastos: "gastos", apuntar_gym: "gym", apuntar_gym_texto: "gym", eliminar_gym: "gym", marcar_habito: "habitos", editar_habitos: "habitos", apuntar_sueno: "salud", apuntar_laser: "tratamientos", eliminar_laser: "tratamientos", apuntar_tratamiento: "tratamientos", eliminar_tratamiento: "tratamientos", leer_correo: "correos", corregir_correo: "correos", tarea_correo: "correos", guardar_intereses_correo: "correos" };
+const MODULO_ACCION = { importar_lote: "gastos", editar_movimiento: "gastos", eliminar_movimiento: "gastos", compartir_gasto: "compartidos", asignar_bizum: "compartidos", reembolsar: "gastos", completar_tarea: "tareas", marcar_revisado: "gastos", confirmar_nomina: "gastos", historico_gastos: "gastos", apuntar_gym: "gym", apuntar_gym_texto: "gym", eliminar_gym: "gym", marcar_habito: "habitos", editar_habitos: "habitos", apuntar_sueno: "salud", apuntar_laser: "tratamientos", eliminar_laser: "tratamientos", apuntar_tratamiento: "tratamientos", eliminar_tratamiento: "tratamientos", leer_correo: "correos", corregir_correo: "correos", tarea_correo: "correos", guardar_intereses_correo: "correos" };
 const CAMPOS_SIN_GASTOS = ["gym_plan"];
 const MODULO_APUNTE = { gasto: "gastos", ingreso: "gastos", tarea: "tareas", plan: "planes", gym: "gym", laser: "tratamientos", tratamiento: "tratamientos", habito: "habitos", sueno: "salud" };
 const MIN_CARACTERES_OMITIR = 200;
@@ -346,7 +355,7 @@ function doPost(e) {
       return responderJSON(reembolsar(datos));
     }
 
-    if (datos.accion === "completar_tarea" || datos.accion === "marcar_revisado") {
+    if (datos.accion === "completar_tarea" || datos.accion === "marcar_revisado" || datos.accion === "confirmar_nomina") {
       return responderJSON(ejecutarAccionEnvio(datos));
     }
 
@@ -477,6 +486,14 @@ function doPost(e) {
 
     entrada.titulo = ocultarNumeros(textoCompleto);
     const importeLimpio = importeNotificacion(textoCompleto);
+    const bancoAviso = reconocerBanco(app, titulo);
+    const nomina = tipoAvisoNomina(textoSinTildes, bancoAviso) ? avisoNomina(textoSinTildes) : null;
+    if (importeLimpio === null && nomina) {
+      entrada.app = bancoAviso;
+      console.log("Aviso de nómina:", nomina.resultado);
+      registrarEntrada(entrada, nomina.resultado, nomina.motivo);
+      return responderJSON({ ok: true, nomina: nomina.estado, ignorado: nomina.estado !== "sumada", motivo: nomina.motivo });
+    }
     if (importeLimpio === null) {
       console.log("Descartado: Sin importe detectado");
       registrarEntrada(entrada, "descartado", "Sin importe detectado");
@@ -486,7 +503,7 @@ function doPost(e) {
     const ahora = new Date();
     const fecha = Utilities.formatDate(ahora, "Europe/Madrid", "yyyy-MM-dd");
     const hora = Utilities.formatDate(ahora, "Europe/Madrid", "HH:mm");
-    const banco = reconocerBanco(app, titulo);
+    const banco = bancoAviso;
     entrada.app = banco;
     const cuerpoConcepto = cuerpoLargo.length >= cuerpoCorto.length ? cuerpoLargo : cuerpoCorto;
     const conceptoBizum = formatearConceptoBizum(cuerpoConcepto) || formatearConceptoPago(cuerpoConcepto) || formatearConceptoTarjeta(cuerpoConcepto);
@@ -534,7 +551,7 @@ function doPost(e) {
     });
     if (!guardada) return responderDuplicada();
 
-    registrarEntrada(entrada, "guardado", categoria);
+    registrarEntrada(entrada, "guardado", nomina ? categoria + " · " + nomina.motivo : categoria);
     console.log("Guardado OK:", importeLimpio, banco, categoria, ia ? "IA " + ia.confianza : "");
     return responderJSON({ ok: true, importe: importeLimpio, banco: banco, categoria: categoria, apartado: apartado, ia: ia ? ia.confianza : null });
   } catch (err) {
@@ -545,6 +562,114 @@ function doPost(e) {
     else if (esJSON) registrarRechazo("", ERROR_JSON);
     return responderJSON({ ok: false, error: mensaje });
   }
+}
+
+function tipoAvisoNomina(texto, banco) {
+  if (!AVISO_NOMINA.test(texto) || /\bbizum\b/.test(texto)) return false;
+  const principal = perfilActual().bancos.principal;
+  return !!principal && (palabraEn(banco, principal) || palabraEn(principal, banco));
+}
+
+function avisoNomina(texto) {
+  const config = leerConfig(false);
+  if (config.error || !config.presupuesto || !config.presupuesto.cobro.activo) return null;
+  if (NOMINA_PROMOCION.test(texto)) return { estado: "ignorada", resultado: "descartado", motivo: "Habla de la nómina, pero no de que haya llegado" };
+  if (!NOMINA_LLEGA.test(texto)) return { estado: "dudosa", resultado: "descartado", motivo: "Aviso de nómina que no reconozco: confírmala en Finanzas" };
+  const r = anotarNomina(hoyMadrid(), "", "aviso");
+  if (!r.ok) return { estado: "error", resultado: "error", motivo: r.error };
+  if (r.ignorada) return { estado: "repetida", resultado: "descartado", motivo: "Nómina ya confirmada el " + r.fecha };
+  return { estado: "sumada", resultado: "guardado", motivo: "Nómina: cuotas sumadas" };
+}
+
+function diasEntreFechas(a, b) {
+  return Math.round((new Date(b + "T12:00:00Z").getTime() - new Date(a + "T12:00:00Z").getTime()) / 86400000);
+}
+
+function confirmarNomina(datos) {
+  const fecha = String(datos.fecha == null ? "" : datos.fecha).trim();
+  const anterior = String(datos.anterior == null ? "" : datos.anterior).trim();
+  if (fecha && !esFechaValida(fecha)) return { ok: false, error: "Fecha de nómina no válida" };
+  if (anterior && !esFechaValida(anterior)) return { ok: false, error: "Fecha de nómina no válida" };
+  if (!fecha && !anterior) return { ok: false, error: "Falta la fecha de la nómina" };
+  return anotarNomina(fecha, anterior, "mano");
+}
+
+function anotarNomina(fecha, anterior, origen) {
+  return conBloqueo(() => {
+    const config = leerConfig(true);
+    if (config.error) return { ok: false, error: config.error.mensaje + ". Recupérala en Ajustes → Copia de seguridad", config_error: config.error };
+    const cobro = config.presupuesto.cobro;
+    if (!cobro.activo) return { ok: false, error: "Las cuotas no están en modo «al cobrar»" };
+    const hoy = hoyMadrid();
+    if (fecha && (fecha > hoy || diasEntreFechas(fecha, hoy) > DIAS_NOMINA_ATRAS)) return { ok: false, error: "La fecha de la nómina no puede ser futura ni de hace más de " + DIAS_NOMINA_ATRAS + " días" };
+    const previa = JSON.parse(JSON.stringify({ presupuesto: config.presupuesto, ahorro: config.ahorro, perfil: config.perfil }));
+    const responder = extra => Object.assign({ ok: true, nomina_confirmada: true, presupuesto: unirConfig(config) }, extra);
+    let lista = cobro.nominas.filter(x => !anterior || x.fecha !== anterior);
+    if (fecha) {
+      const cerca = f => Math.abs(diasEntreFechas(f, fecha)) < DIAS_NOMINA_REPETIDA;
+      const repetida = lista.filter(x => cerca(x.fecha))[0];
+      if (repetida && !(origen === "mano" && repetida.origen === "aviso")) return responder({ ignorada: true, fecha: repetida.fecha });
+      if (!repetida && cobro.previa && cerca(cobro.previa)) return responder({ ignorada: true, fecha: cobro.previa });
+      lista = lista.filter(x => x !== repetida).concat([{ fecha: fecha, origen: origen }]);
+    }
+    cobro.nominas = limpiarNominas(lista);
+    const nueva = { presupuesto: config.presupuesto, ahorro: config.ahorro, perfil: config.perfil };
+    if (JSON.stringify(nueva) !== JSON.stringify(previa)) {
+      copiaDiaria(previa);
+      escribirConfig(nueva);
+    }
+    return responder({ fecha: fecha });
+  });
+}
+
+function limpiarNominas(lista) {
+  const vistas = {};
+  return (Array.isArray(lista) ? lista : []).filter(x => {
+    if (!x || !esDiaValido(x.fecha) || vistas[x.fecha]) return false;
+    vistas[x.fecha] = true;
+    return true;
+  }).map(x => ({ fecha: String(x.fecha), origen: x.origen === "aviso" ? "aviso" : "mano" }))
+    .sort((a, b) => a.fecha < b.fecha ? -1 : 1).slice(-MAX_NOMINAS);
+}
+
+function limpiarFechados(lista, campos, negativos, maximo) {
+  const porDia = {};
+  (Array.isArray(lista) ? lista : []).forEach(x => {
+    if (x && esDiaValido(x.desde || x.fecha)) porDia[x.desde || x.fecha] = limpiarImportes(x, campos, negativos);
+  });
+  return Object.keys(porDia).sort().slice(-maximo).map(d => [d, porDia[d]]);
+}
+
+function limpiarCobro(objeto, apartados) {
+  const o = objeto && typeof objeto === "object" && !Array.isArray(objeto) ? objeto : {};
+  const anclas = {};
+  const crudas = o.anclas && typeof o.anclas === "object" ? o.anclas : {};
+  Object.keys(crudas).filter(k => /-01$/.test(k) && esDiaValido(k)).sort().slice(-MAX_ANCLAS).forEach(k => {
+    anclas[k] = limpiarImportes(crudas[k], ["libre"].concat(apartados), true);
+  });
+  const desde = esDiaValido(o.desde) ? String(o.desde) : "";
+  const ultimo = esClaveCiclo(o.ultimo) ? String(o.ultimo) : "";
+  return {
+    activo: o.activo === true && !!desde && !!ultimo,
+    ultimo: ultimo,
+    desde: desde,
+    previa: esDiaValido(o.previa) ? String(o.previa) : "",
+    tramos: limpiarFechados(o.tramos, ["extra"].concat(apartados), false, MAX_TRAMOS_CUOTA).map(x => Object.assign({ desde: x[0] }, x[1])),
+    nominas: limpiarNominas(o.nominas),
+    anclas: anclas
+  };
+}
+
+function limpiarCorrecciones(lista, apartados) {
+  return limpiarFechados(lista, ["libre"].concat(apartados), true, MAX_CORRECCIONES).map(x => Object.assign({ fecha: x[0] }, x[1]));
+}
+
+function unirCobro(actual, cambios, apartados) {
+  const base = cambios.reiniciar === true ? Object.assign({}, actual, { nominas: [], anclas: {}, tramos: [] }) : actual;
+  const unido = Object.assign({}, base);
+  ["activo", "ultimo", "desde", "previa", "tramos", "nominas"].forEach(k => { if (cambios[k] !== undefined) unido[k] = cambios[k]; });
+  if (cambios.anclas && typeof cambios.anclas === "object") unido.anclas = Object.assign({}, base.anclas, cambios.anclas);
+  return limpiarCobro(unido, apartados);
 }
 
 function instante() {
@@ -1493,6 +1618,8 @@ function limpiarPresupuesto(objeto, apartados) {
     ajustes: limpiarImportes(datos.ajustes, APARTADOS, true),
     meses: limpiarCiclos(datos.meses, ["base"].concat(APARTADOS), false),
     cierres: ultimosCierres(limpiarCiclos(datos.cierres, APARTADOS, true)),
+    correcciones: limpiarCorrecciones(datos.correcciones, APARTADOS),
+    cobro: limpiarCobro(datos.cobro, APARTADOS),
     suscripciones_canceladas: limpiarCanceladas(datos.suscripciones_canceladas),
     gym_plan: limpiarPlanGym(datos.gym_plan),
     pequenos: limpiarPequenos(datos.pequenos),
@@ -1873,6 +2000,8 @@ function resumenConfig(config) {
     ciclos: Object.keys(p.meses).length,
     cierres: Object.keys(p.cierres).length,
     resumenes: Object.keys(p.resumenes || {}).length,
+    cobro: p.cobro.activo ? 1 : 0,
+    nominas: p.cobro.nominas.length,
     pequenos: p.pequenos.sacados.length,
     periodicos: p.periodicos.length,
     saldo: a.saldo,
@@ -2800,6 +2929,15 @@ function guardarPresupuesto(datos) {
     if (cambios.historico_ciclos !== undefined) {
       if (!cambios.historico_ciclos || typeof cambios.historico_ciclos !== "object" || Array.isArray(cambios.historico_ciclos)) return { ok: false, error: "Marca del histórico no válida" };
       actual.historico_ciclos = limpiarHistoricoCiclos(cambios.historico_ciclos);
+    }
+    if (cambios.correcciones !== undefined) {
+      if (!Array.isArray(cambios.correcciones)) return { ok: false, error: "Correcciones de saldo no válidas" };
+      actual.correcciones = limpiarCorrecciones(cambios.correcciones, APARTADOS);
+    }
+    if (cambios.cobro !== undefined) {
+      if (!cambios.cobro || typeof cambios.cobro !== "object" || Array.isArray(cambios.cobro)) return { ok: false, error: "Modo de las cuotas no válido" };
+      actual.cobro = unirCobro(actual.cobro, cambios.cobro, APARTADOS);
+      if (cambios.cobro.activo === true && !actual.cobro.activo) return { ok: false, error: "Faltan datos para sumar las cuotas al cobrar" };
     }
     const canceladas = cambios.suscripciones_canceladas;
     if (canceladas && typeof canceladas === "object") {
@@ -5448,6 +5586,7 @@ function ejecutarAccionEnvio(datos) {
   }
   if (datos.accion === "marcar_habito") return marcarHabito(datos);
   if (datos.accion === "marcar_revisado") return marcarRevisado(datos);
+  if (datos.accion === "confirmar_nomina") return confirmarNomina(datos);
   return leerCorreo(datos);
 }
 
