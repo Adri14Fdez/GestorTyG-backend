@@ -1,4 +1,4 @@
-const VERSION_BACKEND = 20;
+const VERSION_BACKEND = 21;
 const DESPLIEGUE = "manual";
 const CLAVE_TOKEN = "TOKEN_SECRETO";
 const CLAVE_TOKEN_AVISOS = "TOKEN_AVISOS";
@@ -87,7 +87,7 @@ const MAX_TEXTO_APUNTE = 1500;
 const MAX_IMPORTE_APUNTE = 100000;
 const BANCOS_FIJOS_APUNTE = ["Efectivo", "Otro"];
 const ORIGEN_APUNTE = "Apuntar";
-const ACCIONES_ENVIO = ["guardar_apunte", "completar_tarea", "marcar_habito", "marcar_revisado", "leer_correo", "confirmar_nomina"];
+const ACCIONES_ENVIO = ["guardar_apunte", "completar_tarea", "marcar_habito", "marcar_revisado", "leer_correo", "confirmar_nomina", "guardar_regla"];
 const CLAVE_ENVIOS = "ENVIOS_RECIENTES";
 const MAX_ENVIOS = 150;
 const SEGUNDOS_ENVIO_CURSO = 120;
@@ -185,6 +185,19 @@ const HOJA_LASER = "Laser";
 const ID_LASER = "laser";
 const HOJA_TRATAMIENTOS = "Tratamientos";
 const COLUMNAS_TRATAMIENTOS = ["id", "fecha", "tratamiento"];
+const HOJA_REGLA = "Regla";
+const COLUMNAS_REGLA = ["fecha", "sangrado", "registro", "temperatura", "notas", "origen"];
+const FILA_AJUSTES_REGLA = "ajustes";
+const SANGRADOS_REGLA = ["nada", "manchado", "ligero", "medio", "abundante"];
+const METODOS_REGLA = ["pastilla", "parche", "anillo", "inyeccion", "implante", "diu_hormonal"];
+const PAUSAS_REGLA = ["embarazo", "posparto", "lactancia", "otra"];
+const DIAS_REGLA = 1100;
+const MAX_DIAS_REGLA = 400;
+const MAX_ETIQUETAS_REGLA = 60;
+const MAX_NOTA_REGLA = 1000;
+const MAX_PROPIAS_REGLA = 30;
+const MAX_PAUSAS_REGLA = 20;
+const MAX_GRUPOS_REGLA = 30;
 const CLAVE_TRATAMIENTOS_MIGRADOS = "TRATAMIENTOS_MIGRADOS";
 const FASES_DEFECTO = [{ nombre: "Sesiones", sesiones: 0, dias: 28 }];
 const COLORES_TRATAMIENTO = ["#f778ba", "#5ab0ff", "#b58cff", "#4fd1a5", "#e8c547", "#8e99a8"];
@@ -196,9 +209,10 @@ const HABITOS_RESERVADOS = ["fecha"];
 const FORMATO_PERFIL = 1;
 const CLAVE_CACHE_PERFIL = "perfil";
 const SEGUNDOS_CACHE_PERFIL = 21600;
-const MODULOS = ["gastos", "ahorro", "compartidos", "clases", "planes", "trabajo", "tareas", "correos", "gym", "habitos", "salud", "tratamientos"];
+const MODULOS = ["gastos", "ahorro", "compartidos", "clases", "planes", "trabajo", "tareas", "correos", "gym", "habitos", "salud", "tratamientos", "regla"];
+const MODULOS_APAGADOS = ["regla"];
 const DEPENDENCIAS_MODULOS = { ahorro: ["gastos"], compartidos: ["gastos"] };
-const NOMBRES_MODULOS = { gastos: "Gastos", ahorro: "Ahorro", compartidos: "Compartidos", clases: "Clases", planes: "Planes", trabajo: "Turnos de trabajo", tareas: "Tareas", correos: "Correos", gym: "Gym", habitos: "Hábitos", salud: "Sueño y pasos", tratamientos: "Tratamientos" };
+const NOMBRES_MODULOS = { gastos: "Gastos", ahorro: "Ahorro", compartidos: "Compartidos", clases: "Clases", planes: "Planes", trabajo: "Turnos de trabajo", tareas: "Tareas", correos: "Correos", gym: "Gym", habitos: "Hábitos", salud: "Sueño y pasos", tratamientos: "Tratamientos", regla: "Regla" };
 const IDIOMAS = ["es", "ca"];
 const CAMPOS_PERFIL_ANIDADOS = ["modulos", "bancos", "clases", "planes", "trabajo", "correos", "habitos"];
 const MAX_ALIAS = 10;
@@ -264,10 +278,10 @@ const CLAVE_CACHE_LIBRO = "libro_info";
 const SEGUNDOS_CACHE_LIBRO = 3600;
 const ZONA_LIBRO = "Europe/Madrid";
 const VERSION_PERF = 5;
-const BLOQUES_HUELLA = ["categorias", "gastos", "compartidos", "devoluciones", "tareas", "correos", "correos_info", "listas_tareas", "clases", "presupuesto", "gym", "habitos", "salud", "trabajo", "planes", "tratamientos", "sincronizacion", "perfil"];
-const MODULO_BLOQUE = { gastos: "gastos", compartidos: "gastos", devoluciones: "gastos", tareas: "tareas", listas_tareas: "tareas", correos: "correos", correos_info: "correos", clases: "clases", gym: "gym", habitos: "habitos", salud: "salud", trabajo: "trabajo", planes: "planes", tratamientos: "tratamientos" };
-const MODULO_HOJA = { Gastos: "gastos", Compartidos: "gastos", Devoluciones: "gastos", Gym: "gym", Habitos: "habitos", Salud: "salud", Laser: "tratamientos", Tratamientos: "tratamientos", Correos: "correos" };
-const MODULO_ACCION = { probar_aviso: "gastos", importar_lote: "gastos", editar_movimiento: "gastos", eliminar_movimiento: "gastos", compartir_gasto: "compartidos", asignar_bizum: "compartidos", reembolsar: "gastos", completar_tarea: "tareas", marcar_revisado: "gastos", confirmar_nomina: "gastos", historico_gastos: "gastos", apuntar_gym: "gym", apuntar_gym_texto: "gym", eliminar_gym: "gym", marcar_habito: "habitos", editar_habitos: "habitos", apuntar_sueno: "salud", apuntar_laser: "tratamientos", eliminar_laser: "tratamientos", apuntar_tratamiento: "tratamientos", eliminar_tratamiento: "tratamientos", leer_correo: "correos", corregir_correo: "correos", tarea_correo: "correos", guardar_intereses_correo: "correos" };
+const BLOQUES_HUELLA = ["categorias", "gastos", "compartidos", "devoluciones", "tareas", "correos", "correos_info", "listas_tareas", "clases", "presupuesto", "gym", "habitos", "salud", "trabajo", "planes", "tratamientos", "regla", "sincronizacion", "perfil"];
+const MODULO_BLOQUE = { gastos: "gastos", compartidos: "gastos", devoluciones: "gastos", tareas: "tareas", listas_tareas: "tareas", correos: "correos", correos_info: "correos", clases: "clases", gym: "gym", habitos: "habitos", salud: "salud", trabajo: "trabajo", planes: "planes", tratamientos: "tratamientos", regla: "regla" };
+const MODULO_HOJA = { Gastos: "gastos", Compartidos: "gastos", Devoluciones: "gastos", Gym: "gym", Habitos: "habitos", Salud: "salud", Laser: "tratamientos", Tratamientos: "tratamientos", Correos: "correos", Regla: "regla" };
+const MODULO_ACCION = { probar_aviso: "gastos", importar_lote: "gastos", editar_movimiento: "gastos", eliminar_movimiento: "gastos", compartir_gasto: "compartidos", asignar_bizum: "compartidos", reembolsar: "gastos", completar_tarea: "tareas", marcar_revisado: "gastos", confirmar_nomina: "gastos", historico_gastos: "gastos", apuntar_gym: "gym", apuntar_gym_texto: "gym", eliminar_gym: "gym", marcar_habito: "habitos", editar_habitos: "habitos", apuntar_sueno: "salud", apuntar_laser: "tratamientos", eliminar_laser: "tratamientos", apuntar_tratamiento: "tratamientos", eliminar_tratamiento: "tratamientos", leer_correo: "correos", corregir_correo: "correos", tarea_correo: "correos", guardar_intereses_correo: "correos", guardar_regla: "regla", ajustar_regla: "regla", leer_regla: "regla" };
 const CAMPOS_SIN_GASTOS = ["gym_plan"];
 const MODULO_APUNTE = { gasto: "gastos", ingreso: "gastos", tarea: "tareas", plan: "planes", gym: "gym", laser: "tratamientos", tratamiento: "tratamientos", habito: "habitos", sueno: "salud" };
 const MIN_CARACTERES_OMITIR = 200;
@@ -464,6 +478,22 @@ function doPost(e) {
 
     if (datos.accion === "eliminar_tratamiento") {
       return responderJSON(eliminarTratamiento(datos));
+    }
+
+    if (datos.accion === "guardar_regla") {
+      return responderJSON(ejecutarAccionEnvio(datos));
+    }
+
+    if (datos.accion === "ajustar_regla") {
+      return responderJSON(ajustarRegla(datos));
+    }
+
+    if (datos.accion === "leer_regla") {
+      return responderJSON({ ok: true, regla: leerRegla("") });
+    }
+
+    if (datos.accion === "borrar_regla") {
+      return responderJSON(borrarRegla(datos));
     }
 
     if (datos.accion === "editar_habitos") {
@@ -1092,7 +1122,7 @@ function cambiarToken(datos) {
 function prepararHojas(activos) {
   const libro = SpreadsheetApp.getActiveSpreadsheet();
   const antes = {};
-  [NOMBRE_HOJA, HOJA_COMPARTIDOS, HOJA_DEVOLUCIONES, HOJA_GYM, HOJA_HABITOS, HOJA_SALUD, HOJA_TRATAMIENTOS, HOJA_CORREOS, HOJA_APRENDIZAJE_CORREOS, HOJA_REGISTRO].forEach(n => { antes[n] = !!libro.getSheetByName(n); });
+  [NOMBRE_HOJA, HOJA_COMPARTIDOS, HOJA_DEVOLUCIONES, HOJA_GYM, HOJA_HABITOS, HOJA_SALUD, HOJA_TRATAMIENTOS, HOJA_CORREOS, HOJA_APRENDIZAJE_CORREOS, HOJA_REGLA, HOJA_REGISTRO].forEach(n => { antes[n] = !!libro.getSheetByName(n); });
   hojaConCabecera(NOMBRE_HOJA, CABECERA_GASTOS);
   hojaConfigOculta(HOJA_REGISTRO, COLUMNAS_REGISTRO);
   if (activos.gastos) {
@@ -1103,6 +1133,7 @@ function prepararHojas(activos) {
   if (activos.habitos) hojaHabitos();
   if (activos.salud) hojaSalud();
   if (activos.tratamientos) hojaTratamientos();
+  if (activos.regla) hojaRegla();
   if (activos.correos) {
     hojaCorreos();
     hojaAprendizajeCorreos();
@@ -2401,7 +2432,7 @@ function enteroPerfil(valor, minimo, maximo) {
 
 function perfilDefecto() {
   const todos = {};
-  MODULOS.forEach(m => { todos[m] = true; });
+  MODULOS.forEach(m => { todos[m] = MODULOS_APAGADOS.indexOf(m) < 0; });
   return {
     formato: FORMATO_PERFIL,
     nombre: NOMBRE_PERFIL_DEFECTO,
@@ -3560,6 +3591,7 @@ function construirRespuesta(usarLote) {
     trabajo: trabajo,
     planes: planes,
     tratamientos: tratamientos,
+    regla: activos.regla ? medir("hoja_regla", () => leerRegla(diaAntes(DIAS_REGLA))) : null,
     sincronizacion: medir("sincronizacion", () => estadoSincronizacion(filas, false)),
     perfil: perfil,
     perfil_pendiente: config.perfil_pendiente === true,
@@ -3677,6 +3709,7 @@ function hojasLeidasDeGolpe(activos) {
   fechas[HOJA_SALUD] = { 0: "fecha", 3: "hora", 4: "hora" };
   if (!tratamientosMigrados()) fechas[HOJA_LASER] = { 1: "fecha" };
   fechas[HOJA_TRATAMIENTOS] = { 1: "fecha" };
+  fechas[HOJA_REGLA] = { 0: "fecha" };
   fechas[HOJA_CONFIG] = {};
   fechas[HOJA_CORREOS] = { 2: "fechahora", 12: "fecha" };
   if (activos) Object.keys(MODULO_HOJA).forEach(nombre => { if (!activos[MODULO_HOJA[nombre]]) delete fechas[nombre]; });
@@ -4635,6 +4668,171 @@ function eliminarTratamiento(datos) {
       }
     }
     return { ok: false, error: "No existe la sesión" };
+  });
+}
+
+function hojaRegla() {
+  return hojaConCabecera(HOJA_REGLA, COLUMNAS_REGLA);
+}
+
+function diaAntes(dias) {
+  return Utilities.formatDate(new Date(Date.now() - dias * 86400000), "Europe/Madrid", "yyyy-MM-dd");
+}
+
+function etiquetasRegla(valor) {
+  const vistas = {};
+  const salida = [];
+  (Array.isArray(valor) ? valor : String(valor || "").split(",")).forEach(v => {
+    const m = String(v || "").trim().match(/^([a-z][a-z0-9_]{1,23})(?::([1-3]))?$/);
+    if (!m || vistas[m[1]] || salida.length >= MAX_ETIQUETAS_REGLA) return;
+    vistas[m[1]] = true;
+    salida.push(m[1] + (m[2] ? ":" + m[2] : ""));
+  });
+  return salida;
+}
+
+function temperaturaRegla(valor) {
+  const n = parseFloat(String(valor == null ? "" : valor).replace(",", "."));
+  return isFinite(n) && n >= 34 && n <= 42 ? Math.round(n * 100) / 100 : null;
+}
+
+function limpiarDiaRegla(o) {
+  const fecha = formatearFechaCelda(o.fecha);
+  if (!esDiaValido(fecha) || !esFechaValida(fecha)) return null;
+  const sangrado = String(o.sangrado || "").trim().toLowerCase();
+  const dia = {
+    fecha: fecha,
+    sangrado: SANGRADOS_REGLA.indexOf(sangrado) >= 0 ? sangrado : "",
+    registro: etiquetasRegla(o.registro),
+    temperatura: temperaturaRegla(o.temperatura),
+    notas: String(o.notas == null ? "" : o.notas).trim().substring(0, MAX_NOTA_REGLA)
+  };
+  const origen = String(o.origen || "").trim();
+  if (/^[a-z]{2,12}$/.test(origen)) dia.origen = origen;
+  return dia;
+}
+
+function diaReglaVacio(dia) {
+  return !dia.sangrado && !dia.registro.length && dia.temperatura === null && !dia.notas;
+}
+
+function limpiarAjustesRegla(valor) {
+  const o = esObjetoPlano(valor) ? valor : {};
+  const vistas = {};
+  const propias = [];
+  (Array.isArray(o.propias) ? o.propias : []).forEach(p => {
+    if (!esObjetoPlano(p) || propias.length >= MAX_PROPIAS_REGLA) return;
+    const id = String(p.id || "");
+    const nombre = textoPerfil(p.nombre, 30);
+    if (!/^p_[a-z0-9]{2,16}$/.test(id) || !nombre || vistas[id]) return;
+    vistas[id] = true;
+    propias.push({ id: id, nombre: nombre, retirada: p.retirada === true });
+  });
+  const pausas = [];
+  (Array.isArray(o.pausas) ? o.pausas : []).forEach(p => {
+    if (!esObjetoPlano(p) || PAUSAS_REGLA.indexOf(p.tipo) < 0 || !esDiaValido(p.desde)) return;
+    const hasta = esDiaValido(p.hasta) && p.hasta >= p.desde ? p.hasta : "";
+    pausas.push({ tipo: p.tipo, desde: p.desde, hasta: hasta });
+  });
+  return {
+    duracion: enteroPerfil(o.duracion, 15, 90) || 0,
+    sangrado: enteroPerfil(o.sangrado, 1, 12) || 0,
+    metodo: METODOS_REGLA.indexOf(o.metodo) >= 0 ? o.metodo : "",
+    toma: esHoraValida(o.toma) ? o.toma : "",
+    fertilidad: o.fertilidad !== false,
+    panel: o.panel === true,
+    ocultos: etiquetasRegla(Array.isArray(o.ocultos) ? o.ocultos.slice(0, MAX_GRUPOS_REGLA) : []),
+    propias: propias,
+    pausas: pausas.sort((a, b) => a.desde < b.desde ? -1 : a.desde > b.desde ? 1 : 0).slice(-MAX_PAUSAS_REGLA)
+  };
+}
+
+function separarRegla(filas) {
+  let ajustes = null;
+  const dias = {};
+  const otras = [];
+  filas.forEach(f => {
+    if (String(f[0]).trim() === FILA_AJUSTES_REGLA) {
+      try {
+        ajustes = JSON.parse(String(f[4] || ""));
+      } catch (err) {
+        ajustes = null;
+      }
+      return;
+    }
+    const dia = limpiarDiaRegla({ fecha: f[0], sangrado: f[1], registro: f[2], temperatura: f[3], notas: f[4], origen: f[5] });
+    if (dia && !diaReglaVacio(dia)) dias[dia.fecha] = dia;
+    else if (!dia) otras.push(COLUMNAS_REGLA.map((c, i) => f[i] === undefined ? "" : f[i]));
+  });
+  return { ajustes: limpiarAjustesRegla(ajustes), dias: dias, otras: otras };
+}
+
+function leerRegla(desde) {
+  const regla = separarRegla(filasConDatos(valoresHoja(HOJA_REGLA)));
+  return {
+    ajustes: regla.ajustes,
+    dias: Object.keys(regla.dias).filter(k => k >= desde).sort().map(k => regla.dias[k])
+  };
+}
+
+function escribirRegla(hoja, previas, regla) {
+  const texto = v => v ? "'" + v : "";
+  const filas = [[FILA_AJUSTES_REGLA, "", "", "", texto(JSON.stringify(regla.ajustes)), ""]].concat(Object.keys(regla.dias).sort().map(k => {
+    const d = regla.dias[k];
+    return [k, d.sangrado, d.registro.join(", "), d.temperatura === null ? "" : d.temperatura, texto(d.notas), d.origen || ""];
+  }), regla.otras.map(protegerFila));
+  asegurarFilas(hoja, filas.length + 1);
+  hoja.getRange(2, 1, filas.length, COLUMNAS_REGLA.length).setValues(filas);
+  const fechas = Object.keys(regla.dias).length;
+  if (fechas) hoja.getRange(3, 1, fechas, 1).setNumberFormat("yyyy-mm-dd");
+  const sobran = previas - filas.length;
+  if (sobran > 0) hoja.getRange(filas.length + 2, 1, sobran, COLUMNAS_REGLA.length).clearContent();
+}
+
+function cambiarRegla(cambio) {
+  return conBloqueo(() => {
+    const hoja = hojaRegla();
+    const previas = Math.max(0, hoja.getLastRow() - 1);
+    const regla = separarRegla(leerFilas(hoja));
+    const resultado = cambio(regla);
+    if (resultado && resultado.ok) escribirRegla(hoja, previas, regla);
+    return resultado;
+  });
+}
+
+function guardarRegla(datos) {
+  const lista = Array.isArray(datos.dias) ? datos.dias : [];
+  if (!lista.length) return { ok: false, error: "No hay ningún día que guardar" };
+  if (lista.length > MAX_DIAS_REGLA) return { ok: false, error: "Son demasiados días de una vez" };
+  const hoy = hoyMadrid();
+  const limpios = lista.map(d => esObjetoPlano(d) ? limpiarDiaRegla(d) : null);
+  if (limpios.some(d => !d)) return { ok: false, error: "Hay una fecha no válida" };
+  if (limpios.some(d => d.fecha > hoy)) return { ok: false, error: "La fecha no puede ser futura" };
+  return cambiarRegla(regla => {
+    limpios.forEach(d => {
+      if (diaReglaVacio(d)) delete regla.dias[d.fecha];
+      else regla.dias[d.fecha] = d;
+    });
+    return { ok: true, regla_guardada: true, dias: limpios.length };
+  });
+}
+
+function ajustarRegla(datos) {
+  if (!esObjetoPlano(datos.ajustes)) return { ok: false, error: "Ajustes no válidos" };
+  return cambiarRegla(regla => {
+    regla.ajustes = limpiarAjustesRegla(Object.assign({}, regla.ajustes, datos.ajustes));
+    return { ok: true, regla_ajustada: true, ajustes: regla.ajustes };
+  });
+}
+
+function borrarRegla(datos) {
+  if (datos.confirmar !== true) return { ok: false, error: "Falta confirmar el borrado" };
+  return conBloqueo(() => {
+    const libro = SpreadsheetApp.getActiveSpreadsheet();
+    const hoja = libro.getSheetByName(HOJA_REGLA);
+    if (hoja) libro.deleteSheet(hoja);
+    olvidarInfoLibro();
+    return { ok: true, regla_borrada: true };
   });
 }
 
@@ -5849,6 +6047,7 @@ function ejecutarAccionEnvio(datos) {
   if (datos.accion === "marcar_habito") return marcarHabito(datos);
   if (datos.accion === "marcar_revisado") return marcarRevisado(datos);
   if (datos.accion === "confirmar_nomina") return confirmarNomina(datos);
+  if (datos.accion === "guardar_regla") return guardarRegla(datos);
   return leerCorreo(datos);
 }
 
