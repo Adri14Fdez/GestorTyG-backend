@@ -11,7 +11,7 @@ Este repositorio es una copia pública que se actualiza sola cada vez que sale u
 | `Código.gs` | Todo el backend: lee y guarda en tu hoja, prepara las pestañas la primera vez y responde a la app. |
 | `appsscript.json` | El manifiesto: los permisos que pide el script: tu hoja, tu calendario, tu correo y tus tareas de Google, y conectarse a Gemini si lo activas. Solo los usan las partes que enciendas. |
 
-No lleva ningún token, clave ni URL. El token se crea en tu hoja la primera vez que conectas la app y se guarda en las propiedades de tu script.
+No lleva ningún token, clave ni URL. El token se crea en tu hoja la primera vez que conectas la app y se guarda en las propiedades de tu script. Para los avisos del banco se crea otro distinto, que no abre tus datos, y los dos se cambian desde **Ajustes → Conexión**.
 
 ## Instalarlo por primera vez
 

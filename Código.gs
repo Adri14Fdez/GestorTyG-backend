@@ -1,6 +1,14 @@
-const VERSION_BACKEND = 19;
+const VERSION_BACKEND = 20;
 const DESPLIEGUE = "manual";
 const CLAVE_TOKEN = "TOKEN_SECRETO";
+const CLAVE_TOKEN_AVISOS = "TOKEN_AVISOS";
+const CLAVE_AVISOS_PREVIOS = "TOKENS_AVISOS_PREVIOS";
+const CLAVE_TOKENS_RETIRADOS = "TOKENS_RETIRADOS";
+const MAX_TOKENS_ANTERIORES = 20;
+const TOKEN_NUEVO_VALIDO = /^[\w-]{24,128}$/;
+const PERMISO_TOTAL = "total";
+const PERMISO_AVISOS = "avisos";
+const ACCIONES_AVISO = ["", "notificacion", "transaccion_wallet", "probar_aviso", "apuntar_sueno"];
 const NOMBRE_HOJA = "Gastos";
 const CABECERA_GASTOS = ["fecha", "hora", "banco", "importe", "concepto", "categoria", "origen", "id", "revisado", "ia", "apartado"];
 const HOJA_COMPARTIDOS = "Compartidos";
@@ -290,19 +298,22 @@ const ACTIVADORES = { pasos: "sincronizarPasos", correos: "clasificarCorreos" };
 const MODULO_ACTIVADOR = { pasos: "salud", correos: "correos" };
 const ERROR_INICIALIZAR = "Este backend ya está configurado. Conéctate con su token o desde «Conectar otro dispositivo» en un aparato que ya lo use";
 const ERROR_JSON = "El contenido no es un JSON válido";
-const CLAVES_SECRETAS = [CLAVE_TOKEN, "GEMINI_API_KEY", "HEALTH_CLIENT_ID", "HEALTH_CLIENT_SECRET", "HEALTH_REFRESH_TOKEN"];
+const CLAVES_SECRETAS = [CLAVE_TOKEN, CLAVE_TOKEN_AVISOS, "GEMINI_API_KEY", "HEALTH_CLIENT_ID", "HEALTH_CLIENT_SECRET", "HEALTH_REFRESH_TOKEN"];
 let PERF = null;
 let FRESCO = false;
 let LECTURA = null;
 let PROPIEDADES = null;
 let PERFIL = null;
 let BLOQUEOS = 0;
+let TOKENS_TAPADOS = null;
 
 function doPost(e) {
   let entrada = null;
   PERFIL = null;
+  TOKENS_TAPADOS = null;
   try {
     const datos = datosPeticion(e);
+    recordarTokens(datos.token);
 
     if (datos.accion === "inicializar" && !(e && e.parameter && e.parameter.token)) {
       return responderJSON(inicializar(datos));
@@ -315,10 +326,11 @@ function doPost(e) {
       return responderJSON({ ok: false, error: ERROR_TOKENS_DISTINTOS });
     }
 
-    if (!tokenValido(datos.token)) {
+    const permiso = permisoToken(datos.token);
+    if (permiso !== PERMISO_TOTAL && !(permiso === PERMISO_AVISOS && esAccionAviso(datos.accion))) {
       console.log("Descartado: Token inválido");
       if (!datos.accion || datos.accion === "apuntar_sueno" || datos.accion === "transaccion_wallet") registrarRechazo(app, "Token inválido");
-      return responderJSON({ ok: false, error: "Token inválido" });
+      return responderJSON(rechazoToken("Token inválido", datos.token, permiso));
     }
 
     const subtitulo = sinToken(limpiarVarMacro(datos.subtitulo));
@@ -335,6 +347,14 @@ function doPost(e) {
     const modulo = MODULO_ACCION[datos.accion];
     if (modulo && !moduloEncendido(null, modulo)) {
       return responderJSON(Object.assign(apagado(modulo), datos.id_envio !== undefined ? { id_envio: idEnvioValido(datos.id_envio), version_backend: VERSION_BACKEND } : {}));
+    }
+
+    if (datos.accion === "token_avisos") {
+      return responderJSON(tokenAvisos(datos));
+    }
+
+    if (datos.accion === "cambiar_token") {
+      return responderJSON(cambiarToken(datos));
     }
 
     if (datos.accion === "guardar_perfil") {
@@ -580,9 +600,13 @@ function datosPeticion(e) {
 function sinToken(valor) {
   if (!valor) return "";
   let texto = String(valor).replace(/(token(?:=|%3D))[^&\s"'<>]+/gi, "$1•••");
-  const secreto = String(PropertiesService.getScriptProperties().getProperty(CLAVE_TOKEN) || "").trim();
-  if (secreto.length >= 8) texto = texto.split(secreto).join("•••");
+  if (!TOKENS_TAPADOS) recordarTokens("");
+  TOKENS_TAPADOS.forEach(t => { texto = texto.split(t).join("•••"); });
   return texto;
+}
+
+function recordarTokens(recibido) {
+  TOKENS_TAPADOS = [propiedadToken(CLAVE_TOKEN), propiedadToken(CLAVE_TOKEN_AVISOS), typeof recibido === "string" ? recibido.trim() : ""].filter(t => t.length >= 8);
 }
 
 function fuenteAviso(valor) {
@@ -985,6 +1009,84 @@ function instalarActivadores() {
 
 function generarToken() {
   return (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, "");
+}
+
+function propiedadToken(clave) {
+  return String(PropertiesService.getScriptProperties().getProperty(clave) || "").trim();
+}
+
+function huellaToken(token) {
+  return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, token, Utilities.Charset.UTF_8));
+}
+
+function huellasTokens(clave) {
+  const lista = leerJSONPropiedad(clave);
+  return Array.isArray(lista) ? lista.filter(h => typeof h === "string" && h) : [];
+}
+
+function apuntarHuellaToken(clave, token) {
+  const huella = huellaToken(token);
+  const lista = [huella].concat(huellasTokens(clave).filter(h => h !== huella)).slice(0, MAX_TOKENS_ANTERIORES);
+  PropertiesService.getScriptProperties().setProperty(clave, JSON.stringify(lista));
+}
+
+function permisoToken(recibido) {
+  if (tokenValido(recibido)) return PERMISO_TOTAL;
+  if (typeof recibido !== "string" || !recibido || !propiedadToken(CLAVE_TOKEN)) return "";
+  if (recibido === propiedadToken(CLAVE_TOKEN_AVISOS)) return PERMISO_AVISOS;
+  return huellasTokens(CLAVE_AVISOS_PREVIOS).indexOf(huellaToken(recibido)) >= 0 ? PERMISO_AVISOS : "";
+}
+
+function esAccionAviso(accion) {
+  return ACCIONES_AVISO.indexOf(limpiarVarMacro(accion)) >= 0;
+}
+
+function rechazoToken(error, recibido, permiso) {
+  const cambiado = typeof recibido === "string" && !!recibido && huellasTokens(CLAVE_TOKENS_RETIRADOS).indexOf(huellaToken(recibido)) >= 0;
+  const respuesta = { ok: false, error: error };
+  if (cambiado) respuesta.token_cambiado = true;
+  else if (permiso === PERMISO_AVISOS) respuesta.error = error + ": este solo sirve para enviar avisos";
+  return respuesta;
+}
+
+function respuestaTokenAvisos() {
+  return { ok: true, token_avisos: propiedadToken(CLAVE_TOKEN_AVISOS), previos: huellasTokens(CLAVE_AVISOS_PREVIOS).length, version_backend: VERSION_BACKEND };
+}
+
+function renovarTokenAvisos() {
+  const propiedades = PropertiesService.getScriptProperties();
+  propiedades.setProperty(CLAVE_TOKEN_AVISOS, generarToken());
+  propiedades.deleteProperty(CLAVE_AVISOS_PREVIOS);
+}
+
+function tokenAvisos(datos) {
+  if (datos.renovar !== true && propiedadToken(CLAVE_TOKEN_AVISOS)) return respuestaTokenAvisos();
+  return conBloqueo(() => {
+    if (!tokenValido(datos.token)) return rechazoToken("Token inválido", datos.token, "");
+    if (datos.renovar === true) renovarTokenAvisos();
+    else if (!propiedadToken(CLAVE_TOKEN_AVISOS)) PropertiesService.getScriptProperties().setProperty(CLAVE_TOKEN_AVISOS, generarToken());
+    return respuestaTokenAvisos();
+  });
+}
+
+function cambiarToken(datos) {
+  const nuevo = datos.nuevo;
+  if (typeof nuevo !== "string" || !TOKEN_NUEVO_VALIDO.test(nuevo)) return { ok: false, error: "El token nuevo no es válido" };
+  return conBloqueo(() => {
+    if (!tokenValido(datos.token)) return rechazoToken("Token inválido", datos.token, "");
+    const huella = huellaToken(nuevo);
+    const usado = nuevo === datos.token || nuevo === propiedadToken(CLAVE_TOKEN_AVISOS)
+      || [CLAVE_AVISOS_PREVIOS, CLAVE_TOKENS_RETIRADOS].some(clave => huellasTokens(clave).indexOf(huella) >= 0);
+    if (usado) return { ok: false, error: "El token nuevo ya se ha usado antes" };
+    apuntarHuellaToken(CLAVE_TOKENS_RETIRADOS, datos.token);
+    if (datos.anular_avisos === true) renovarTokenAvisos();
+    else {
+      if (!propiedadToken(CLAVE_TOKEN_AVISOS)) PropertiesService.getScriptProperties().setProperty(CLAVE_TOKEN_AVISOS, generarToken());
+      apuntarHuellaToken(CLAVE_AVISOS_PREVIOS, datos.token);
+    }
+    PropertiesService.getScriptProperties().setProperty(CLAVE_TOKEN, nuevo);
+    return Object.assign(respuestaTokenAvisos(), { cambiado: true });
+  });
 }
 
 function prepararHojas(activos) {
@@ -3273,13 +3375,14 @@ function asegurarIds(hoja) {
 }
 
 function tokenValido(recibido) {
-  const esperado = String(PropertiesService.getScriptProperties().getProperty(CLAVE_TOKEN) || "").trim();
+  const esperado = propiedadToken(CLAVE_TOKEN);
   return esperado.length > 0 && typeof recibido === "string" && recibido === esperado;
 }
 
 function doGet(e) {
   if (!e || !e.parameter || !tokenValido(e.parameter.token)) {
-    return responderJSON({ ok: false, error: "Acceso denegado" });
+    const recibido = e && e.parameter && e.parameter.token;
+    return responderJSON(recibido ? rechazoToken("Acceso denegado", recibido, permisoToken(recibido)) : { ok: false, error: "Acceso denegado" });
   }
   try {
     return responderLectura(e);
