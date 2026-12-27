@@ -1,4 +1,4 @@
-const VERSION_BACKEND = 21;
+const VERSION_BACKEND = 22;
 const DESPLIEGUE = "manual";
 const CLAVE_TOKEN = "TOKEN_SECRETO";
 const CLAVE_TOKEN_AVISOS = "TOKEN_AVISOS";
@@ -198,6 +198,15 @@ const MAX_NOTA_REGLA = 1000;
 const MAX_PROPIAS_REGLA = 30;
 const MAX_PAUSAS_REGLA = 20;
 const MAX_GRUPOS_REGLA = 30;
+const OBJETIVOS_REGLA = ["embarazo", "perimenopausia"];
+const AVISOS_REGLA = ["regla", "fertil", "retraso"];
+const MAX_AVISOS_REGLA = 40;
+const DIAS_CONTEXTO_REGLA = 400;
+const HORA_AVISO_REGLA = 9;
+const HORA_FIN_AVISO_REGLA = 21;
+const CLAVE_AVISO_REGLA = "REGLA_AVISO_ENVIADO";
+const ASUNTO_AVISO_REGLA = "Recordatorio de GestorTyG";
+const TEXTO_AVISO_REGLA = "Tienes un recordatorio. Abre GestorTyG para verlo.";
 const CLAVE_TRATAMIENTOS_MIGRADOS = "TRATAMIENTOS_MIGRADOS";
 const FASES_DEFECTO = [{ nombre: "Sesiones", sesiones: 0, dias: 28 }];
 const COLORES_TRATAMIENTO = ["#f778ba", "#5ab0ff", "#b58cff", "#4fd1a5", "#e8c547", "#8e99a8"];
@@ -251,7 +260,7 @@ const CATEGORIAS_CORREO_LISTA = [
   { nombre: "Promociones", corto: "Promos", filtro: false }
 ];
 const CATEGORIAS_CORREO = CATEGORIAS_CORREO_LISTA.map(c => c.nombre);
-const BUSQUEDA_CORREOS = "in:inbox is:unread";
+const BUSQUEDA_CORREOS = "in:inbox is:unread -subject:\"Recordatorio de GestorTyG\"";
 const MAX_CORREOS = 40;
 const LOTE_CORREOS_IA = 12;
 const MAX_FRAGMENTO_CORREO = 700;
@@ -281,7 +290,7 @@ const VERSION_PERF = 5;
 const BLOQUES_HUELLA = ["categorias", "gastos", "compartidos", "devoluciones", "tareas", "correos", "correos_info", "listas_tareas", "clases", "presupuesto", "gym", "habitos", "salud", "trabajo", "planes", "tratamientos", "regla", "sincronizacion", "perfil"];
 const MODULO_BLOQUE = { gastos: "gastos", compartidos: "gastos", devoluciones: "gastos", tareas: "tareas", listas_tareas: "tareas", correos: "correos", correos_info: "correos", clases: "clases", gym: "gym", habitos: "habitos", salud: "salud", trabajo: "trabajo", planes: "planes", tratamientos: "tratamientos", regla: "regla" };
 const MODULO_HOJA = { Gastos: "gastos", Compartidos: "gastos", Devoluciones: "gastos", Gym: "gym", Habitos: "habitos", Salud: "salud", Laser: "tratamientos", Tratamientos: "tratamientos", Correos: "correos", Regla: "regla" };
-const MODULO_ACCION = { probar_aviso: "gastos", importar_lote: "gastos", editar_movimiento: "gastos", eliminar_movimiento: "gastos", compartir_gasto: "compartidos", asignar_bizum: "compartidos", reembolsar: "gastos", completar_tarea: "tareas", marcar_revisado: "gastos", confirmar_nomina: "gastos", historico_gastos: "gastos", apuntar_gym: "gym", apuntar_gym_texto: "gym", eliminar_gym: "gym", marcar_habito: "habitos", editar_habitos: "habitos", apuntar_sueno: "salud", apuntar_laser: "tratamientos", eliminar_laser: "tratamientos", apuntar_tratamiento: "tratamientos", eliminar_tratamiento: "tratamientos", leer_correo: "correos", corregir_correo: "correos", tarea_correo: "correos", guardar_intereses_correo: "correos", guardar_regla: "regla", ajustar_regla: "regla", leer_regla: "regla" };
+const MODULO_ACCION = { probar_aviso: "gastos", importar_lote: "gastos", editar_movimiento: "gastos", eliminar_movimiento: "gastos", compartir_gasto: "compartidos", asignar_bizum: "compartidos", reembolsar: "gastos", completar_tarea: "tareas", marcar_revisado: "gastos", confirmar_nomina: "gastos", historico_gastos: "gastos", apuntar_gym: "gym", apuntar_gym_texto: "gym", eliminar_gym: "gym", marcar_habito: "habitos", editar_habitos: "habitos", apuntar_sueno: "salud", apuntar_laser: "tratamientos", eliminar_laser: "tratamientos", apuntar_tratamiento: "tratamientos", eliminar_tratamiento: "tratamientos", leer_correo: "correos", corregir_correo: "correos", tarea_correo: "correos", guardar_intereses_correo: "correos", guardar_regla: "regla", ajustar_regla: "regla", leer_regla: "regla", contexto_regla: "regla", probar_aviso_regla: "regla" };
 const CAMPOS_SIN_GASTOS = ["gym_plan"];
 const MODULO_APUNTE = { gasto: "gastos", ingreso: "gastos", tarea: "tareas", plan: "planes", gym: "gym", laser: "tratamientos", tratamiento: "tratamientos", habito: "habitos", sueno: "salud" };
 const MIN_CARACTERES_OMITIR = 200;
@@ -308,8 +317,8 @@ const CLAVE_SYNC_PASOS = "SYNC_PASOS";
 const CLAVE_SYNC_CORREOS = "SYNC_CORREOS";
 const CLAVE_CACHE_ACTIVADORES = "activadores";
 const SEGUNDOS_CACHE_ACTIVADORES = 3600;
-const ACTIVADORES = { pasos: "sincronizarPasos", correos: "clasificarCorreos" };
-const MODULO_ACTIVADOR = { pasos: "salud", correos: "correos" };
+const ACTIVADORES = { pasos: "sincronizarPasos", correos: "clasificarCorreos", regla: "avisarRegla" };
+const MODULO_ACTIVADOR = { pasos: "salud", correos: "correos", regla: "regla" };
 const ERROR_INICIALIZAR = "Este backend ya está configurado. Conéctate con su token o desde «Conectar otro dispositivo» en un aparato que ya lo use";
 const ERROR_JSON = "El contenido no es un JSON válido";
 const CLAVES_SECRETAS = [CLAVE_TOKEN, CLAVE_TOKEN_AVISOS, "GEMINI_API_KEY", "HEALTH_CLIENT_ID", "HEALTH_CLIENT_SECRET", "HEALTH_REFRESH_TOKEN"];
@@ -490,6 +499,15 @@ function doPost(e) {
 
     if (datos.accion === "leer_regla") {
       return responderJSON({ ok: true, regla: leerRegla("") });
+    }
+
+    if (datos.accion === "contexto_regla") {
+      return responderJSON(contextoRegla());
+    }
+
+    if (datos.accion === "probar_aviso_regla") {
+      enviarAvisoRegla();
+      return responderJSON({ ok: true, aviso_enviado: true });
     }
 
     if (datos.accion === "borrar_regla") {
@@ -1021,7 +1039,7 @@ function instalarActivadores() {
     const resultado = {};
     Object.keys(ACTIVADORES).forEach(clave => {
       const propios = instalados.filter(t => t.getHandlerFunction() === ACTIVADORES[clave]);
-      const encendido = activos[MODULO_ACTIVADOR[clave]] === true;
+      const encendido = activos[MODULO_ACTIVADOR[clave]] === true && (clave !== "regla" || quiereAvisosRegla(leerRegla("").ajustes));
       const falta = clave === "pasos" && encendido && !health;
       if (encendido && !falta) {
         propios.slice(1).forEach(t => ScriptApp.deleteTrigger(t));
@@ -3929,8 +3947,8 @@ function hojaHabitos() {
   return hojaConCabecera(HOJA_HABITOS, ["fecha"].concat(perfilActual().habitos.lista));
 }
 
-function leerGym() {
-  const limite = fechaLimite(DIAS_GYM);
+function leerGym(dias) {
+  const limite = fechaLimite(dias || DIAS_GYM);
   return filasConDatos(valoresHoja(HOJA_GYM))
     .map(f => ({
       id: String(f[0]),
@@ -4136,13 +4154,13 @@ function eliminarGym(datos) {
   });
 }
 
-function leerHabitos() {
+function leerHabitos(desde) {
   const valores = valoresHoja(HOJA_HABITOS);
   const perfil = perfilActual();
   if (!valores || !valores.length || valores[0].length < 2) return { lista: perfil.habitos.lista.slice(), dias: {} };
   const cabecera = cabeceraHabitos(valores[0]);
   const lista = habitosVisibles(cabecera, perfil);
-  const limite = fechaLimite(DIAS_HABITOS);
+  const limite = fechaLimite(desde || DIAS_HABITOS);
   const dias = {};
   for (let i = 1; i < valores.length; i++) {
     const fecha = formatearFechaCelda(valores[i][0]);
@@ -4320,8 +4338,8 @@ function numeroOVacio(valor) {
   return isNaN(n) ? null : n;
 }
 
-function leerSalud() {
-  const limite = fechaLimite(DIAS_SALUD);
+function leerSalud(dias) {
+  const limite = fechaLimite(dias || DIAS_SALUD);
   return filasConDatos(valoresHoja(HOJA_SALUD))
     .map(f => ({
       fecha: formatearFechaCelda(f[0]),
@@ -4739,7 +4757,12 @@ function limpiarAjustesRegla(valor) {
     sangrado: enteroPerfil(o.sangrado, 1, 12) || 0,
     metodo: METODOS_REGLA.indexOf(o.metodo) >= 0 ? o.metodo : "",
     toma: esHoraValida(o.toma) ? o.toma : "",
+    objetivo: OBJETIVOS_REGLA.indexOf(o.objetivo) >= 0 ? o.objetivo : "",
+    objetivo_desde: OBJETIVOS_REGLA.indexOf(o.objetivo) >= 0 && esDiaValido(o.objetivo_desde) ? o.objetivo_desde : "",
+    correo: AVISOS_REGLA.filter(k => Array.isArray(o.correo) && o.correo.indexOf(k) >= 0),
+    programa: (Array.isArray(o.programa) ? o.programa : []).filter((f, i, l) => esDiaValido(f) && l.indexOf(f) === i).sort().slice(0, MAX_AVISOS_REGLA),
     fertilidad: o.fertilidad !== false,
+    consejos: o.consejos !== false,
     panel: o.panel === true,
     ocultos: etiquetasRegla(Array.isArray(o.ocultos) ? o.ocultos.slice(0, MAX_GRUPOS_REGLA) : []),
     propias: propias,
@@ -4821,8 +4844,53 @@ function ajustarRegla(datos) {
   if (!esObjetoPlano(datos.ajustes)) return { ok: false, error: "Ajustes no válidos" };
   return cambiarRegla(regla => {
     regla.ajustes = limpiarAjustesRegla(Object.assign({}, regla.ajustes, datos.ajustes));
+    if (datos.ajustes.correo !== undefined) ajustarActivadorRegla(quiereAvisosRegla(regla.ajustes));
     return { ok: true, regla_ajustada: true, ajustes: regla.ajustes };
   });
+}
+
+function quiereAvisosRegla(ajustes) {
+  return ajustes.correo.length > 0;
+}
+
+function ajustarActivadorRegla(encendido) {
+  const propios = ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === ACTIVADORES.regla);
+  propios.slice(encendido ? 1 : 0).forEach(t => ScriptApp.deleteTrigger(t));
+  if (encendido && !propios.length) crearActivador("regla");
+  olvidarActivadores();
+}
+
+function enviarAvisoRegla() {
+  const correo = String(CalendarApp.getDefaultCalendar().getId() || "");
+  if (!/^[^@\s]+@[^@\s]+$/.test(correo)) throw new Error("No se encontró tu dirección de Gmail");
+  GmailApp.sendEmail(correo, ASUNTO_AVISO_REGLA, TEXTO_AVISO_REGLA);
+}
+
+function avisarRegla() {
+  conBloqueo(() => {
+    PERFIL = null;
+    if (!moduloEncendido(null, "regla")) return;
+    const hora = parseInt(Utilities.formatDate(new Date(), "Europe/Madrid", "HH"), 10);
+    if (hora < HORA_AVISO_REGLA || hora >= HORA_FIN_AVISO_REGLA) return;
+    const hoy = hoyMadrid();
+    if (propiedadScript(CLAVE_AVISO_REGLA) === hoy) return;
+    const ajustes = leerRegla("").ajustes;
+    if (!quiereAvisosRegla(ajustes) || ajustes.programa.indexOf(hoy) < 0) return;
+    enviarAvisoRegla();
+    PropertiesService.getScriptProperties().setProperty(CLAVE_AVISO_REGLA, hoy);
+  });
+}
+
+function contextoRegla() {
+  const activos = modulosEfectivos(perfilActual());
+  return {
+    ok: true,
+    contexto_regla: {
+      salud: activos.salud ? leerSalud(DIAS_CONTEXTO_REGLA).map(d => ({ fecha: d.fecha, pasos: d.pasos, sueno_min: d.sueno_min })) : [],
+      gym: activos.gym ? leerGym(DIAS_CONTEXTO_REGLA).map(s => s.fecha) : [],
+      habitos: activos.habitos ? leerHabitos(DIAS_CONTEXTO_REGLA) : { lista: [], dias: {} }
+    }
+  };
 }
 
 function borrarRegla(datos) {
@@ -4832,6 +4900,8 @@ function borrarRegla(datos) {
     const hoja = libro.getSheetByName(HOJA_REGLA);
     if (hoja) libro.deleteSheet(hoja);
     olvidarInfoLibro();
+    ajustarActivadorRegla(false);
+    PropertiesService.getScriptProperties().deleteProperty(CLAVE_AVISO_REGLA);
     return { ok: true, regla_borrada: true };
   });
 }
