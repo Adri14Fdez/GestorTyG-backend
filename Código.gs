@@ -1,4 +1,4 @@
-const VERSION_BACKEND = 18;
+const VERSION_BACKEND = 19;
 const DESPLIEGUE = "manual";
 const CLAVE_TOKEN = "TOKEN_SECRETO";
 const NOMBRE_HOJA = "Gastos";
@@ -113,7 +113,8 @@ const BANCO_PRINCIPAL_DEFECTO = "BBVA";
 const BANCO_AHORRO_DEFECTO = "Trade Republic";
 const BANCOS_CONOCIDOS = [
   { nombre: "BBVA", paquetes: ["com.bbva.bbvacontigo", "com.bbva.mbanking"], alias: ["bbva", "bbva espana"] },
-  { nombre: "CaixaBank", paquetes: ["es.lacaixa.mobile.android.newwapicon", "com.imaginbank.app"], alias: ["caixabank", "la caixa", "caixa", "imagin"] },
+  { nombre: "CaixaBank", paquetes: ["es.lacaixa.mobile.android.newwapicon"], alias: ["caixabank", "la caixa", "caixa"] },
+  { nombre: "imagin", grupo: "CaixaBank", paquetes: ["com.imaginbank.app"], alias: ["imagin", "imaginbank"] },
   { nombre: "Santander", paquetes: ["es.bancosantander.apps", "es.bancosantander.empresas"], alias: ["santander", "banco santander"] },
   { nombre: "ING", paquetes: ["www.ingdirect.nativeframe"], alias: ["ing", "ing direct", "ing espana"] },
   { nombre: "Revolut", paquetes: ["com.revolut.revolut"], alias: ["revolut"] },
@@ -258,7 +259,7 @@ const VERSION_PERF = 5;
 const BLOQUES_HUELLA = ["categorias", "gastos", "compartidos", "devoluciones", "tareas", "correos", "correos_info", "listas_tareas", "clases", "presupuesto", "gym", "habitos", "salud", "trabajo", "planes", "tratamientos", "sincronizacion", "perfil"];
 const MODULO_BLOQUE = { gastos: "gastos", compartidos: "gastos", devoluciones: "gastos", tareas: "tareas", listas_tareas: "tareas", correos: "correos", correos_info: "correos", clases: "clases", gym: "gym", habitos: "habitos", salud: "salud", trabajo: "trabajo", planes: "planes", tratamientos: "tratamientos" };
 const MODULO_HOJA = { Gastos: "gastos", Compartidos: "gastos", Devoluciones: "gastos", Gym: "gym", Habitos: "habitos", Salud: "salud", Laser: "tratamientos", Tratamientos: "tratamientos", Correos: "correos" };
-const MODULO_ACCION = { importar_lote: "gastos", editar_movimiento: "gastos", eliminar_movimiento: "gastos", compartir_gasto: "compartidos", asignar_bizum: "compartidos", reembolsar: "gastos", completar_tarea: "tareas", marcar_revisado: "gastos", confirmar_nomina: "gastos", historico_gastos: "gastos", apuntar_gym: "gym", apuntar_gym_texto: "gym", eliminar_gym: "gym", marcar_habito: "habitos", editar_habitos: "habitos", apuntar_sueno: "salud", apuntar_laser: "tratamientos", eliminar_laser: "tratamientos", apuntar_tratamiento: "tratamientos", eliminar_tratamiento: "tratamientos", leer_correo: "correos", corregir_correo: "correos", tarea_correo: "correos", guardar_intereses_correo: "correos" };
+const MODULO_ACCION = { probar_aviso: "gastos", importar_lote: "gastos", editar_movimiento: "gastos", eliminar_movimiento: "gastos", compartir_gasto: "compartidos", asignar_bizum: "compartidos", reembolsar: "gastos", completar_tarea: "tareas", marcar_revisado: "gastos", confirmar_nomina: "gastos", historico_gastos: "gastos", apuntar_gym: "gym", apuntar_gym_texto: "gym", eliminar_gym: "gym", marcar_habito: "habitos", editar_habitos: "habitos", apuntar_sueno: "salud", apuntar_laser: "tratamientos", eliminar_laser: "tratamientos", apuntar_tratamiento: "tratamientos", eliminar_tratamiento: "tratamientos", leer_correo: "correos", corregir_correo: "correos", tarea_correo: "correos", guardar_intereses_correo: "correos" };
 const CAMPOS_SIN_GASTOS = ["gym_plan"];
 const MODULO_APUNTE = { gasto: "gastos", ingreso: "gastos", tarea: "tareas", plan: "planes", gym: "gym", laser: "tratamientos", tratamiento: "tratamientos", habito: "habitos", sueno: "salud" };
 const MIN_CARACTERES_OMITIR = 200;
@@ -267,6 +268,17 @@ const COLUMNAS_REGISTRO = ["fecha", "tipo", "app", "titulo", "importe", "resulta
 const MAX_REGISTRO = 30;
 const SEGUNDOS_DUPLICADO = 120;
 const SEGUNDOS_RECHAZO = 600;
+const FUENTE_DEFECTO = "Automate";
+const FUENTES_AVISO = [FUENTE_DEFECTO, "Atajos"];
+const VIA_BANCO = "banco";
+const VIA_WALLET = "wallet";
+const SOLO_IMPORTE = /^[+\-−]?\s*(?:us)?(?:[€$£¥]|[a-z]{3})?\s*[+\-−]?\d[\d.,\s]*(?:€|(?:us)?[$£¥]|[a-z]{3})?$/i;
+const LUGAR_WALLET = /^(.*[^.\s])\.\s+[^.,\d]+(?:,\s+[^.,\d]+)+$/;
+const NOMBRES_VIA = { banco: "el aviso del banco", wallet: "Wallet" };
+const CLAVE_PAGOS_RECIENTES = "pagos_recientes";
+const SEGUNDOS_PAGO_CRUZADO = 180;
+const MAX_PAGOS_RECIENTES = 40;
+const ERROR_TOKENS_DISTINTOS = "El token de la dirección y el del contenido no coinciden";
 const FORMATO_INSTANTE = "yyyy-MM-dd'T'HH:mm:ssXXX";
 const CLAVE_SYNC_AUTOMATE = "SYNC_AUTOMATE";
 const CLAVE_SYNC_SUENO = "SYNC_SUENO";
@@ -290,30 +302,32 @@ function doPost(e) {
   let entrada = null;
   PERFIL = null;
   try {
-    let datos = {};
-    if (e && e.parameter && e.parameter.token) {
-      datos = e.parameter;
-    } else if (e && e.postData && e.postData.contents) {
-      const limpio = e.postData.contents.replace(/[\r\n]+/g, " ");
-      datos = JSON.parse(limpio);
-    }
+    const datos = datosPeticion(e);
 
     if (datos.accion === "inicializar" && !(e && e.parameter && e.parameter.token)) {
       return responderJSON(inicializar(datos));
     }
 
-    const app = limpiarVarMacro(datos.app);
+    const app = sinToken(limpiarVarMacro(datos.app));
+    if (datos.tokens_distintos) {
+      console.log("Descartado: los tokens no coinciden");
+      registrarRechazo(app, ERROR_TOKENS_DISTINTOS);
+      return responderJSON({ ok: false, error: ERROR_TOKENS_DISTINTOS });
+    }
+
     if (!tokenValido(datos.token)) {
       console.log("Descartado: Token inválido");
-      if (!datos.accion || datos.accion === "apuntar_sueno") registrarRechazo(app, "Token inválido");
+      if (!datos.accion || datos.accion === "apuntar_sueno" || datos.accion === "transaccion_wallet") registrarRechazo(app, "Token inválido");
       return responderJSON({ ok: false, error: "Token inválido" });
     }
 
-    const titulo = limpiarVarMacro(datos.titulo);
-    const cuerpoCorto = limpiarVarMacro(datos.texto);
-    const cuerpoLargo = limpiarVarMacro(datos.texto_largo);
+    const subtitulo = sinToken(limpiarVarMacro(datos.subtitulo));
+    const cuerpoCorto = sinToken(limpiarVarMacro(datos.texto));
+    const avisoWallet = leerAvisoWallet(sinToken(limpiarVarMacro(datos.titulo)), subtitulo, cuerpoCorto);
+    const titulo = [sinToken(limpiarVarMacro(datos.titulo)), subtitulo].filter(Boolean).join(". ");
+    const cuerpoLargo = sinToken(limpiarVarMacro(datos.texto_largo));
     console.log("Recibido:", JSON.stringify({
-      accion: textoSeguro(datos.accion, 40) || "notificacion",
+      accion: sinToken(textoSeguro(datos.accion, 40)) || "notificacion",
       app: textoSeguro(app, 40),
       caracteres: titulo.length + cuerpoCorto.length + cuerpoLargo.length
     }));
@@ -333,6 +347,10 @@ function doPost(e) {
 
     if (datos.id_envio !== undefined && ACCIONES_ENVIO.indexOf(datos.accion) >= 0) {
       return responderJSON(conEnvio(datos));
+    }
+
+    if (datos.accion === "probar_aviso") {
+      return responderJSON(probarAviso(avisoWallet || datos, app, titulo, cuerpoCorto, cuerpoLargo));
     }
 
     if (datos.accion === "importar_lote") {
@@ -466,102 +484,234 @@ function doPost(e) {
     }
 
     const accionRecibida = limpiarVarMacro(datos.accion);
-    if (accionRecibida && accionRecibida !== "notificacion") return responderJSON({ ok: false, error: "Acción desconocida: " + textoSeguro(datos.accion, 40) });
+    const esWallet = accionRecibida === "transaccion_wallet";
+    if (accionRecibida && accionRecibida !== "notificacion" && !esWallet) return responderJSON({ ok: false, error: "Acción desconocida: " + sinToken(textoSeguro(datos.accion, 40)) });
 
-    entrada = { tipo: "notificacion", app: app, titulo: "" };
+    const fuente = esWallet ? "Atajos" : fuenteAviso(datos.fuente);
+    entrada = { tipo: "notificacion", app: app || (esWallet ? "Wallet" : ""), titulo: "", fuente: fuente };
     if (!moduloEncendido(null, "gastos")) {
       registrarEntrada(entrada, "descartado", "Gastos está apagado en el perfil");
       return responderJSON({ ok: true, ignorado: true, motivo: "Gastos está apagado en el perfil" });
     }
-    const textoCompleto = `${titulo} ${cuerpoCorto} ${cuerpoLargo}`.trim();
-    const textoSinTildes = normalizarTexto(textoCompleto);
 
-    const descarte = motivoDescarte(textoCompleto);
-    if (descarte) {
-      console.log("Descartado:", descarte);
-      if (descarte !== MOTIVO_SEGURIDAD) entrada.titulo = ocultarNumeros(textoCompleto);
-      registrarEntrada(entrada, "descartado", descarte);
-      return responderJSON({ ok: true, ignorado: true, motivo: descarte });
-    }
-
-    entrada.titulo = ocultarNumeros(textoCompleto);
-    const importeLimpio = importeNotificacion(textoCompleto);
-    const bancoAviso = reconocerBanco(app, titulo);
-    const nomina = tipoAvisoNomina(textoSinTildes, bancoAviso) ? avisoNomina(textoSinTildes) : null;
-    if (importeLimpio === null && nomina) {
-      entrada.app = bancoAviso;
+    const pagoWallet = esWallet ? datos : avisoWallet;
+    const aviso = pagoWallet ? leerTransaccionWallet(pagoWallet, app) : leerAviso(app, titulo, cuerpoCorto, cuerpoLargo);
+    entrada.titulo = aviso.titulo;
+    if (aviso.banco) entrada.app = aviso.banco;
+    const nomina = aviso.nomina ? avisoNomina(aviso.textoNormal) : null;
+    if (nomina && aviso.importe === null) {
       console.log("Aviso de nómina:", nomina.resultado);
       registrarEntrada(entrada, nomina.resultado, nomina.motivo);
       return responderJSON({ ok: true, nomina: nomina.estado, ignorado: nomina.estado !== "sumada", motivo: nomina.motivo });
     }
-    if (importeLimpio === null) {
-      console.log("Descartado: Sin importe detectado");
-      registrarEntrada(entrada, "descartado", "Sin importe detectado");
-      return responderJSON({ ok: true, ignorado: true, motivo: "Sin importe detectado" });
+    if (aviso.descarte) {
+      console.log("Descartado:", aviso.descarte);
+      registrarEntrada(entrada, "descartado", aviso.descarte);
+      return responderJSON({ ok: true, ignorado: true, motivo: aviso.descarte });
     }
+    entrada.importe = aviso.importe;
 
     const ahora = new Date();
     const fecha = Utilities.formatDate(ahora, "Europe/Madrid", "yyyy-MM-dd");
     const hora = Utilities.formatDate(ahora, "Europe/Madrid", "HH:mm");
-    const banco = bancoAviso;
-    entrada.app = banco;
-    const cuerpoConcepto = cuerpoLargo.length >= cuerpoCorto.length ? cuerpoLargo : cuerpoCorto;
-    const conceptoBizum = formatearConceptoBizum(cuerpoConcepto) || formatearConceptoPago(cuerpoConcepto) || formatearConceptoTarjeta(cuerpoConcepto);
-    const concepto = textoSeguro(conceptoBizum || `${titulo ? titulo + ": " : ""}${cuerpoConcepto}`, 140);
-    entrada.titulo = concepto;
-    entrada.importe = importeLimpio;
-
-    const huella = huellaConfig(JSON.stringify([app, titulo, cuerpoCorto, cuerpoLargo]));
-    const responderDuplicada = () => {
+    const huella = huellaConfig(JSON.stringify(pagoWallet ? [VIA_WALLET, aviso.tarjeta, aviso.concepto, aviso.importe] : [app, titulo, cuerpoCorto, cuerpoLargo]));
+    const responderDuplicada = motivo => {
       console.log("Descartado: Notificación duplicada");
-      registrarEntrada(entrada, "duplicado", "Repetida en menos de 2 minutos");
+      registrarEntrada(entrada, "duplicado", motivo);
       return responderJSON({ ok: true, ignorado: true, motivo: "Notificación duplicada" });
     };
-    if (esNotificacionRepetida(huella)) return responderDuplicada();
+    if (esNotificacionRepetida(huella)) return responderDuplicada(MOTIVO_REPETIDA);
 
     const hojaGastos = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(NOMBRE_HOJA);
-    const filasGastos = hojaGastos.getDataRange().getValues();
-    const aprendidas = categoriasAprendidas(filasGastos);
-    let categoria = clasificarConHistorial(concepto, textoSinTildes, aprendidas);
-    let apartado = apartadosAprendidos(filasGastos)[claveComercio(concepto)] || "";
-    let ia = null;
-    if (esComercioNuevo(concepto, aprendidas) && esGastoCategoria(categoria)) {
-      ia = clasificarConIA(concepto, importeLimpio);
-      if (ia) categoria = ia.categoria;
-    }
-    if (esMovimientoInterno(banco, textoSinTildes)) {
-      categoria = "Traspaso";
-      ia = null;
-    }
-    if (!esGastoCategoria(categoria)) apartado = "";
+    const clase = clasificarAviso(aviso, hojaGastos.getDataRange().getValues(), true);
+    const pago = pagoCruzable(aviso, clase.categoria);
 
-    const guardada = conBloqueo(() => {
-      if (esNotificacionRepetida(huella)) return false;
-      hojaGastos.appendRow([fecha, hora, banco, importeLimpio, concepto, categoria, "Automate", nuevoId()]);
+    const repetida = conBloqueo(() => {
+      if (esNotificacionRepetida(huella)) return MOTIVO_REPETIDA;
+      const gemelo = emparejarPago(pago);
+      if (gemelo) {
+        marcarNotificacion(huella);
+        return "Ya apuntado por " + NOMBRES_VIA[gemelo.via] + ": " + gemelo.concepto;
+      }
+      hojaGastos.appendRow([fecha, hora, aviso.banco, aviso.importe, aviso.concepto, clase.categoria, fuente, nuevoId()]);
       marcarNotificacion(huella);
-      if (ia) {
-        hojaGastos.getRange(hojaGastos.getLastRow(), COL_IA).setValue(ia.confianza);
+      recordarPago(pago);
+      if (clase.ia) {
+        hojaGastos.getRange(hojaGastos.getLastRow(), COL_IA).setValue(clase.ia.confianza);
         asegurarCabeceraIA(hojaGastos);
       }
-      if (apartado) {
-        hojaGastos.getRange(hojaGastos.getLastRow(), COL_APARTADO).setValue(apartado);
+      if (clase.apartado) {
+        hojaGastos.getRange(hojaGastos.getLastRow(), COL_APARTADO).setValue(clase.apartado);
         asegurarCabeceraApartado(hojaGastos);
       }
-      return true;
+      return "";
     });
-    if (!guardada) return responderDuplicada();
+    if (repetida) return responderDuplicada(repetida);
 
-    registrarEntrada(entrada, "guardado", nomina ? categoria + " · " + nomina.motivo : categoria);
-    console.log("Guardado OK:", importeLimpio, banco, categoria, ia ? "IA " + ia.confianza : "");
-    return responderJSON({ ok: true, importe: importeLimpio, banco: banco, categoria: categoria, apartado: apartado, ia: ia ? ia.confianza : null });
+    registrarEntrada(entrada, "guardado", nomina ? clase.categoria + " · " + nomina.motivo : clase.categoria);
+    console.log("Guardado OK:", aviso.importe, aviso.banco, clase.categoria, clase.ia ? "IA " + clase.ia.confianza : "");
+    return responderJSON({ ok: true, importe: aviso.importe, banco: aviso.banco, categoria: clase.categoria, apartado: clase.apartado, ia: clase.ia ? clase.ia.confianza : null });
   } catch (err) {
     const esJSON = !entrada && err && err.name === "SyntaxError";
-    const mensaje = esJSON ? ERROR_JSON : String(err && err.message || err);
+    const mensaje = esJSON ? ERROR_JSON : sinToken(err && err.message || err);
     console.error("Error en doPost:", mensaje);
     if (entrada) registrarEntrada(entrada, "error", mensaje);
     else if (esJSON) registrarRechazo("", ERROR_JSON);
     return responderJSON({ ok: false, error: mensaje });
   }
+}
+
+function datosPeticion(e) {
+  const parametros = e && e.parameter || {};
+  const contenido = String(e && e.postData && e.postData.contents || "").trim();
+  if (parametros.token && contenido.charAt(0) !== "{") {
+    const recibidos = e.parameters && e.parameters.token || [];
+    const distintos = Array.prototype.some.call(recibidos, t => t !== parametros.token);
+    return Object.assign({}, parametros, { tokens_distintos: distintos });
+  }
+  const cuerpo = contenido ? JSON.parse(contenido.replace(/[\r\n]+/g, " ")) : {};
+  const datos = Object.assign({}, cuerpo, { tokens_distintos: false });
+  if (!parametros.token) return datos;
+  datos.tokens_distintos = cuerpo.token !== undefined && cuerpo.token !== parametros.token;
+  datos.token = parametros.token;
+  return datos;
+}
+
+function sinToken(valor) {
+  if (!valor) return "";
+  let texto = String(valor).replace(/(token(?:=|%3D))[^&\s"'<>]+/gi, "$1•••");
+  const secreto = String(PropertiesService.getScriptProperties().getProperty(CLAVE_TOKEN) || "").trim();
+  if (secreto.length >= 8) texto = texto.split(secreto).join("•••");
+  return texto;
+}
+
+function fuenteAviso(valor) {
+  const nombre = normalizarTexto(limpiarVarMacro(valor)).trim();
+  return FUENTES_AVISO.filter(f => normalizarTexto(f) === nombre)[0] || FUENTE_DEFECTO;
+}
+
+function leerAviso(app, titulo, cuerpoCorto, cuerpoLargo) {
+  const texto = `${titulo} ${cuerpoCorto} ${cuerpoLargo}`.trim();
+  const aviso = { via: VIA_BANCO, titulo: "", descarte: motivoDescarte(texto), textoNormal: normalizarTexto(texto) };
+  if (aviso.descarte === MOTIVO_SEGURIDAD) return aviso;
+  aviso.titulo = ocultarNumeros(texto);
+  if (aviso.descarte) return aviso;
+  aviso.importe = importeNotificacion(texto);
+  const banco = reconocerBanco(app, titulo);
+  aviso.nomina = tipoAvisoNomina(aviso.textoNormal, banco);
+  if (aviso.importe === null) {
+    if (aviso.nomina) aviso.banco = banco;
+    aviso.descarte = "Sin importe detectado";
+    return aviso;
+  }
+  aviso.banco = banco;
+  aviso.claveBanco = claveBanco(app || titulo);
+  const cuerpo = cuerpoLargo.length >= cuerpoCorto.length ? cuerpoLargo : cuerpoCorto;
+  const conceptoPago = formatearConceptoPago(cuerpo) || formatearConceptoTarjeta(cuerpo);
+  aviso.concepto = textoSeguro(formatearConceptoBizum(cuerpo) || conceptoPago || `${titulo ? titulo + ": " : ""}${cuerpo}`, 140);
+  aviso.titulo = aviso.concepto;
+  aviso.conTarjeta = !!conceptoPago || (PAGO_TARJETA.test(aviso.textoNormal) && !/\b(?:bizum|transferencias?)\b/.test(aviso.textoNormal));
+  return aviso;
+}
+
+function leerAvisoWallet(titulo, subtitulo, cuerpo) {
+  return titulo && subtitulo && SOLO_IMPORTE.test(cuerpo) ? { tarjeta: titulo, comercio: subtitulo, importe: cuerpo } : null;
+}
+
+function leerTransaccionWallet(datos, app) {
+  const comercio = textoSeguro(sinToken(limpiarVarMacro(datos.comercio)), 100).replace(LUGAR_WALLET, "$1");
+  const tarjeta = textoSeguro(sinToken(limpiarVarMacro(datos.tarjeta)), 60);
+  const bruto = limpiarVarMacro(datos.importe);
+  const importe = numeroTexto(bruto.replace(/€|\beur(?:os?)?\b/gi, ""));
+  const aviso = { via: VIA_WALLET, tarjeta: tarjeta, titulo: comercio || "Pago con Apple Pay", descarte: "", conTarjeta: true };
+  if (/[$£¥]|\b(?!eur\b)[a-z]{3}\b/i.test(bruto)) aviso.descarte = "Pago en otra divisa: apúntalo con el importe en euros";
+  else if (!isFinite(importe) || importe === 0) aviso.descarte = "Sin importe detectado";
+  else if (importe < 0) aviso.descarte = "Importe negativo: puede ser una devolución";
+  if (aviso.descarte) return aviso;
+  aviso.importe = Math.round(importe * 100) / 100;
+  aviso.claveBanco = claveBanco(tarjeta) || claveBanco(app);
+  aviso.banco = aviso.claveBanco || textoSeguro(app || tarjeta, 40) || "Desconocido";
+  aviso.concepto = aviso.titulo;
+  aviso.textoNormal = normalizarTexto("Pago con tarjeta en " + aviso.concepto);
+  return aviso;
+}
+
+function claveBanco(texto) {
+  if (!String(texto || "").trim()) return "";
+  const perfil = perfilActual();
+  const propios = bancosPropios(perfil);
+  const propio = propios.filter(p => palabraEn(texto, p))[0];
+  if (propio) return propio;
+  const normal = normalizarTexto(texto).trim();
+  const alias = (perfil.bancos.alias || []).filter(a => a.textos.some(x => normal === x || palabraEn(texto, x)))[0];
+  if (alias) return alias.banco;
+  const conocido = bancoConocido(texto);
+  return conocido ? propioDeConocido(conocido, propios) : "";
+}
+
+function clasificarAviso(aviso, filas, conIA) {
+  const aprendidas = categoriasAprendidas(filas);
+  let categoria = clasificarConHistorial(aviso.concepto, aviso.textoNormal, aprendidas);
+  let apartado = apartadosAprendidos(filas)[claveComercio(aviso.concepto)] || "";
+  let ia = null;
+  if (conIA && esComercioNuevo(aviso.concepto, aprendidas) && esGastoCategoria(categoria)) {
+    ia = clasificarConIA(aviso.concepto, aviso.importe);
+    if (ia) categoria = ia.categoria;
+  }
+  if (esMovimientoInterno(aviso.banco, aviso.textoNormal)) {
+    categoria = "Traspaso";
+    ia = null;
+  }
+  if (!esGastoCategoria(categoria)) apartado = "";
+  return { categoria: categoria, apartado: apartado, ia: ia };
+}
+
+function probarAviso(datos, app, titulo, cuerpoCorto, cuerpoLargo) {
+  const wallet = datos.importe !== undefined || datos.comercio !== undefined;
+  const aviso = wallet ? leerTransaccionWallet(datos, app) : leerAviso(app, titulo, cuerpoCorto, cuerpoLargo);
+  const respuesta = { ok: true, prueba: true, version_backend: VERSION_BACKEND, se_guardaria: !aviso.descarte, motivo: aviso.descarte || "" };
+  if (aviso.nomina && aviso.importe === null && cuotasAlCobrar()) respuesta.motivo = "es un aviso de nómina sin importe, que solo sirve para sumar las cuotas";
+  if (aviso.descarte) return respuesta;
+  const clase = clasificarAviso(aviso, valoresHoja(NOMBRE_HOJA) || [], false);
+  return Object.assign(respuesta, { importe: aviso.importe, banco: aviso.banco, concepto: aviso.concepto, categoria: clase.categoria, apartado: clase.apartado });
+}
+
+function pagoCruzable(aviso, categoria) {
+  if (!aviso.conTarjeta || (aviso.via === VIA_BANCO && !esGastoCategoria(categoria))) return null;
+  return { via: aviso.via, centimos: aCentimos(aviso.importe), banco: aviso.claveBanco, concepto: aviso.concepto, comercio: claveComercio(aviso.concepto) };
+}
+
+function leerPagosRecientes() {
+  try {
+    const lista = JSON.parse(CacheService.getScriptCache().get(CLAVE_PAGOS_RECIENTES) || "[]");
+    const desde = Date.now() - SEGUNDOS_PAGO_CRUZADO * 1000;
+    return lista.filter(p => p.momento > desde);
+  } catch (err) {
+    return [];
+  }
+}
+
+function guardarPagosRecientes(lista) {
+  try {
+    CacheService.getScriptCache().put(CLAVE_PAGOS_RECIENTES, JSON.stringify(lista.slice(-MAX_PAGOS_RECIENTES)), SEGUNDOS_PAGO_CRUZADO);
+  } catch (err) {
+    console.log("No se pudieron recordar los pagos recientes:", err && err.message || err);
+  }
+}
+
+function emparejarPago(pago) {
+  if (!pago) return null;
+  const lista = leerPagosRecientes();
+  const posibles = lista.filter(p => p.via !== pago.via && p.centimos === pago.centimos && (!p.banco || !pago.banco || p.banco === pago.banco));
+  const elegido = posibles.filter(p => p.comercio && p.comercio === pago.comercio)[0] || posibles[0];
+  if (!elegido) return null;
+  guardarPagosRecientes(lista.filter(p => p !== elegido));
+  return elegido;
+}
+
+function recordarPago(pago) {
+  if (!pago) return;
+  guardarPagosRecientes(leerPagosRecientes().concat([Object.assign({ momento: Date.now() }, pago)]));
 }
 
 function tipoAvisoNomina(texto, banco) {
@@ -570,9 +720,13 @@ function tipoAvisoNomina(texto, banco) {
   return !!principal && (palabraEn(banco, principal) || palabraEn(principal, banco));
 }
 
-function avisoNomina(texto) {
+function cuotasAlCobrar() {
   const config = leerConfig(false);
-  if (config.error || !config.presupuesto || !config.presupuesto.cobro.activo) return null;
+  return !config.error && !!config.presupuesto && config.presupuesto.cobro.activo;
+}
+
+function avisoNomina(texto) {
+  if (!cuotasAlCobrar()) return null;
   if (NOMINA_PROMOCION.test(texto)) return { estado: "ignorada", resultado: "descartado", motivo: "Habla de la nómina, pero no de que haya llegado" };
   if (!NOMINA_LLEGA.test(texto)) return { estado: "dudosa", resultado: "descartado", motivo: "Aviso de nómina que no reconozco: confírmala en Finanzas" };
   const r = anotarNomina(hoyMadrid(), "", "aviso");
@@ -722,7 +876,8 @@ function registrarEntrada(entrada, resultado, motivo) {
       PropertiesService.getScriptProperties().setProperty(clave, JSON.stringify({
         fecha: fecha,
         resultado: resultado,
-        guardado: resultado === "guardado" ? fecha : previo.guardado || ""
+        guardado: resultado === "guardado" ? fecha : previo.guardado || "",
+        fuente: entrada.fuente || FUENTE_DEFECTO
       }));
     }
   } catch (err) {
@@ -895,25 +1050,25 @@ function olvidarActivadores() {
   } catch (err) {}
 }
 
-function ultimoGastoAutomate(filas) {
+function ultimoGastoAviso(filas) {
   let ultimo = "";
+  let fuente = "";
   for (let i = 1; i < filas.length; i++) {
-    if (String(filas[i][6]) !== "Automate") continue;
+    if (FUENTES_AVISO.indexOf(String(filas[i][6])) < 0) continue;
     const fecha = formatearFechaCelda(filas[i][0]);
     const hora = formatearHoraCelda(filas[i][1]);
     if (!esFechaValida(fecha) || !esHoraValida(hora)) continue;
     const momento = fecha + "T" + hora;
-    if (momento > ultimo) ultimo = momento;
+    if (momento <= ultimo) continue;
+    ultimo = momento;
+    fuente = String(filas[i][6]);
   }
-  return ultimo;
+  return ultimo ? { fecha: ultimo, resultado: "guardado", guardado: ultimo, fuente: fuente } : null;
 }
 
 function estadoSincronizacion(filas, directo) {
   let automate = leerJSONPropiedad(CLAVE_SYNC_AUTOMATE);
-  if (!automate) {
-    const ultimo = ultimoGastoAutomate(filas);
-    automate = ultimo ? { fecha: ultimo, resultado: "guardado", guardado: ultimo } : null;
-  }
+  if (!automate) automate = ultimoGastoAviso(filas);
   return {
     automate: automate,
     sueno: leerJSONPropiedad(CLAVE_SYNC_SUENO),
@@ -4405,7 +4560,7 @@ function redondear(valor) {
 
 function claveComercio(texto) {
   let s = normalizarTexto(texto).replace(/\s+/g, " ").trim();
-  if (!s || GENERICO_COMERCIO.test(s) || /^bizum de /.test(s)) return "";
+  if (!s || GENERICO_COMERCIO.test(s) || /^bizum (?:de |recibido$)/.test(s)) return "";
   const m = s.match(PREFIJO_COMERCIO);
   if (m) s = s.slice(m.index + m[0].length);
   const trozos = s
@@ -4515,6 +4670,8 @@ function textoSeguro(valor, maximo) {
 }
 
 const MOTIVO_SEGURIDAD = "Notificación de seguridad";
+const MOTIVO_REPETIDA = "Repetida en menos de 2 minutos";
+const PAGO_TARJETA = /\b(?:tarjeta|targeta|apple pay)\b/;
 const PATRON_SEGURIDAD = /\b(?:codigos?|claves?|contrasenas?|otp|verificacion(?:es)?|verificar|autoriza(?:r|cion(?:es)?)?|inici(?:ar|o de) sesion|codis?|claus?|contraseny(?:a|es)|verificacio(?:ns)?|autoritza(?:r|cio(?:ns)?)?|inici(?:ar| de) sessio|nuevo dispositivo|nou dispositiu|confirma (?:la|el|tu|esta|este) (?:compra|pago|operacion|transferencia)|confirma (?:la|el|aquesta|aquest) (?:compra|pagament|operacio)|firma (?:la|esta|tu) operacion|(?:tu|el|codigo) pin|verification code|security code|one-time|passcode|password|sign[ -]?in|log[ -]?in|logged in|new device|confirm (?:the|your|this) (?:payment|purchase|transfer)|approve (?:the|your|this) (?:payment|purchase))\b/;
 const PATRON_MOVIMIENTO = /\b(?:has pagado|pagaste|has pagat|pago (?:de|en|con|aceptado|realizado|recibido)|pagament (?:de|a|acceptat)|compra (?:de|en|con|aceptada|realizada|online)|cargo (?:de|en|por|recibido)|carrec|recibo (?:de|cargado|pagado)|rebut (?:de|carregat)|has recibido|has rebut|te han (?:enviado|ingresado|hecho|transferido|devuelto|pagado|abonado)|t['’ ]?han (?:enviat|ingressat|fet|retornat)|transferencia (?:recibida|enviada|realizada|de|a|emitida)|transferencia:|bizum (?:recibido|enviado|de|a)|has enviado|has transferido|has retirado|retirada|reintegro|ingreso (?:de|recibido|en)|abono (?:de|en)|nominas?|devolucion|reembolso|has anadido|you (?:paid|spent|received|sent)|paid|spent|received|payment (?:of|to|at|from)|refund|top-?up)\b/;
 const PATRON_PROMOCION_FUERTE = /\b(?:sorteos?|participa(?:r)? en|invita(?:r)? a|trae a (?:un|tus) amig\w*|black friday|cyber monday|refer a friend|invite (?:a )?friends?|gana(?:r)? hasta|te regalamos|consigue hasta)\b/;
@@ -4552,7 +4709,7 @@ function numeroTexto(valor) {
 
 function importeNotificacion(texto) {
   const t = String(texto || "");
-  const patron = /(€|\beur\b)?\s?([+\-−]?\d(?:[\d.,]*\d)?)\s?(€|\beur(?:os)?\b)?/gi;
+  const patron = /(€|\beur)?\s?([+\-−]?\d(?:[\d.,]*\d)?)\s?(€|eur(?:os)?\b)?/gi;
   const candidatos = [];
   let m;
   while ((m = patron.exec(t))) {
@@ -4564,7 +4721,7 @@ function importeNotificacion(texto) {
   }
   const movimiento = candidatos.filter(c => !c.saldo)[0];
   if (movimiento) return movimiento.valor;
-  const suelto = t.match(/(-?\d+[.,]\d{2})(?![\d])/);
+  const suelto = t.match(/(-?(?:\d{1,3}(?:[.,]\d{3})+|\d+)[.,]\d{2})(?![\d])/);
   if (suelto && !SALDO_CERCA.test(normalizarTexto(t.substring(Math.max(0, suelto.index - 30), suelto.index)))) {
     const n = numeroTexto(suelto[1]);
     if (isFinite(n) && n !== 0) return Math.round(Math.abs(n) * 100) / 100;
@@ -4590,8 +4747,9 @@ function bancoConocido(texto) {
 }
 
 function propioDeConocido(conocido, propios) {
-  const nombres = [conocido.nombre].concat(conocido.alias);
-  return propios.filter(p => nombres.some(n => palabraEn(p, n) || palabraEn(n, p)))[0] || "";
+  const grupo = conocido.grupo || conocido.nombre;
+  const familia = [conocido].concat(BANCOS_CONOCIDOS.filter(b => b !== conocido && (b.grupo || b.nombre) === grupo));
+  return familia.map(b => propios.filter(p => [b.nombre].concat(b.alias).some(n => palabraEn(p, n) || palabraEn(n, p)))[0]).filter(Boolean)[0] || grupo;
 }
 
 function reconocerBanco(app, titulo) {
@@ -4604,7 +4762,7 @@ function reconocerBanco(app, titulo) {
   const alias = (perfil.bancos.alias || []).filter(a => a.textos.some(x => normal === x || palabraEn(texto, x)))[0];
   if (alias) return alias.banco;
   const conocido = bancoConocido(texto);
-  if (conocido) return propioDeConocido(conocido, propios) || conocido.nombre;
+  if (conocido) return propioDeConocido(conocido, propios);
   return crudo || "Desconocido";
 }
 
@@ -4613,7 +4771,7 @@ function formatearConceptoTarjeta(texto) {
   const n = normalizarTexto(limpio);
   if (/\b(?:transferencias?|traspas\w*|bizum|has enviado|has recibido|has rebut|recibid[oa]s?|received|sent|interes|intereses|interest|orden|operacion ejecutada|nominas?|devolucion|reembolso|refund|recarga|top-?up|has anadido|retirada|reintegro|abono)\b/.test(n)) return "";
   if (!/\b(?:has pagado|pagaste|has pagat|pago|pagament|compra|cargo|paid|spent|payment)\b/.test(n)) return "";
-  const m = limpio.match(/\s(?:en|at|a|to)\s+(?!(?:tu|su|la|el|your|the)\s)(.+?)(?=\s+(?:con|amb|with|por|per|el d[ií]a|on|using|terminada|acabada|ending)\b|[.(;]|\s*,|\s*$)/i);
+  const m = limpio.match(/\s(?:en|at|a|to)\s+(?!(?:tu|su|your|the)\s|(?:la|el)\s+(?:cuenta|tarjeta|compte|targeta|app|teva|teu|dia|d[ií]a|cajero|caixer|banco|banc|comercio|comer[cç]|establecimiento|establiment)\b)(.+?)(?=\s+(?:con|amb|with|por|per|el d[ií]a|on|using|terminada|acabada|ending)\b|[.(;]|\s*,|\s*$)/i);
   if (!m) return "";
   const comercio = m[1]
     .replace(/[*•xX]{2,}\s?\d{2,4}/g, " ")
@@ -4674,6 +4832,7 @@ function formatearConceptoBizum(texto) {
   if (sinAsunto) {
     return `Bizum de ${capitalizarNombre(sinAsunto[1])}.`;
   }
+  if (/has (?:rebut|recibido) un bizum(?: de)? [\d.,]+\s*(?:€|eur(?:os)?)[^a-zà-ÿ0-9]*$/i.test(limpio)) return "Bizum recibido";
   return "";
 }
 
