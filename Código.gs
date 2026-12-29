@@ -1,4 +1,4 @@
-const VERSION_BACKEND = 25;
+const VERSION_BACKEND = 26;
 const DESPLIEGUE = "manual";
 const CLAVE_TOKEN = "TOKEN_SECRETO";
 const CLAVE_TOKEN_AVISOS = "TOKEN_AVISOS";
@@ -327,9 +327,16 @@ const CLAVE_SYNC_AUTOMATE = "SYNC_AUTOMATE";
 const CLAVE_SYNC_SUENO = "SYNC_SUENO";
 const CLAVE_SYNC_PASOS = "SYNC_PASOS";
 const CLAVE_SYNC_CORREOS = "SYNC_CORREOS";
+const CLAVE_SYNC_COPIA = "SYNC_COPIA";
+const CLAVE_COPIAS_HOJAS = "COPIAS_HOJAS";
+const PESTANAS_COPIA = [NOMBRE_HOJA, HOJA_COMPARTIDOS, HOJA_DEVOLUCIONES, HOJA_GYM, HOJA_HABITOS, HOJA_SALUD, HOJA_TRATAMIENTOS, HOJA_CONFIG];
+const MAX_COPIAS_MENSUALES = 12;
+const HORA_COPIA = 4;
+const TITULO_COPIA = "GestorTyG · Copia ";
+const ERROR_COPIA_EN_MARCHA = "Ya se está haciendo otra copia. Espera un minuto";
 const CLAVE_CACHE_ACTIVADORES = "activadores";
 const SEGUNDOS_CACHE_ACTIVADORES = 3600;
-const ACTIVADORES = { pasos: "sincronizarPasos", correos: "clasificarCorreos", regla: "avisarRegla" };
+const ACTIVADORES = { pasos: "sincronizarPasos", correos: "clasificarCorreos", regla: "avisarRegla", copia: "copiarHojas" };
 const MODULO_ACTIVADOR = { pasos: "salud", correos: "correos", regla: "regla" };
 const ERROR_INICIALIZAR = "Este backend ya está configurado. Conéctate con su token o desde «Conectar otro dispositivo» en un aparato que ya lo use";
 const ERROR_JSON = "El contenido no es un JSON válido";
@@ -351,7 +358,8 @@ const ACCIONES = {
   guardar_presupuesto: guardarPresupuesto,
   exportar_config: () => exportarConfig(),
   importar_config: importarConfig,
-  listar_copias: () => ({ ok: true, copias: listarCopias() }),
+  listar_copias: () => ({ ok: true, copias: listarCopias(), copias_hojas: verCopiasHojas() }),
+  copiar_hojas: () => copiarHojasAhora(),
   restaurar_copia: restaurarCopia,
   estado_sincronizacion: () => consultarSincronizacion(),
   completar_tarea: datos => luego(completarTarea(datos), invalidarTareas),
@@ -960,6 +968,7 @@ function leerActivadores(directo) {
 function crearActivador(clave) {
   const reloj = ScriptApp.newTrigger(ACTIVADORES[clave]).timeBased();
   if (clave === "correos") reloj.everyMinutes(MINUTOS_ACTIVADOR_CORREOS).create();
+  else if (clave === "copia") reloj.everyDays(1).atHour(HORA_COPIA).create();
   else reloj.everyHours(1).create();
 }
 
@@ -977,7 +986,8 @@ function instalarActivadores() {
     const resultado = {};
     Object.keys(ACTIVADORES).forEach(clave => {
       const propios = instalados.filter(t => t.getHandlerFunction() === ACTIVADORES[clave]);
-      const encendido = activos[MODULO_ACTIVADOR[clave]] === true && (clave !== "regla" || quiereAvisosRegla(leerRegla("").ajustes) || avisaPareja(leerPareja()));
+      const modulo = MODULO_ACTIVADOR[clave];
+      const encendido = (!modulo || activos[modulo] === true) && (clave !== "regla" || quiereAvisosRegla(leerRegla("").ajustes) || avisaPareja(leerPareja()));
       const falta = clave === "pasos" && encendido && !health;
       if (encendido && !falta) {
         propios.slice(1).forEach(t => ScriptApp.deleteTrigger(t));
@@ -1157,6 +1167,7 @@ function estadoSincronizacion(filas, directo) {
     sueno: leerJSONPropiedad(CLAVE_SYNC_SUENO),
     pasos: leerJSONPropiedad(CLAVE_SYNC_PASOS),
     correos: leerJSONPropiedad(CLAVE_SYNC_CORREOS),
+    copia: leerJSONPropiedad(CLAVE_SYNC_COPIA),
     activadores: leerActivadores(directo)
   };
 }
@@ -2160,6 +2171,122 @@ function resumenConfig(config) {
     cubiertos: a.cubiertos.length,
     nombres: a.metas.filter(m => !m.pagada).map(m => m.nombre)
   };
+}
+
+function leerCopiasHojas() {
+  return listaDe(leerJSONPropiedad(CLAVE_COPIAS_HOJAS)).filter(c => esObjetoPlano(c) && /^[\w-]+$/.test(String(c.id || "")));
+}
+
+function verCopiasHojas() {
+  return leerCopiasHojas().filter(c => c.tipo !== "pendiente")
+    .sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))
+    .map(c => ({ tipo: c.tipo, mes: c.mes, fecha: c.fecha, movimientos: c.movimientos, url: "https://docs.google.com/spreadsheets/d/" + c.id }));
+}
+
+function apuntarCopiaHojas(copia, sustituye) {
+  const resto = leerCopiasHojas().filter(c => c.id !== copia.id && c.id !== sustituye);
+  guardarPropiedad(CLAVE_COPIAS_HOJAS, JSON.stringify(resto.concat([copia])));
+}
+
+function libroCopia(reutilizar) {
+  if (reutilizar) {
+    try {
+      return SpreadsheetApp.openById(reutilizar);
+    } catch (err) {
+      console.log("No se pudo abrir la copia que tocaba renovar:", mensajeError(err));
+    }
+  }
+  const origen = SpreadsheetApp.getActiveSpreadsheet();
+  const libro = SpreadsheetApp.create(TITULO_COPIA + "sin terminar");
+  apuntarCopiaHojas({ id: libro.getId(), tipo: "pendiente" }, reutilizar);
+  libro.setSpreadsheetLocale(origen.getSpreadsheetLocale());
+  libro.setSpreadsheetTimeZone(origen.getSpreadsheetTimeZone());
+  return libro;
+}
+
+function filasOcupadas(valores) {
+  return valores.reduce((ultima, fila, i) => fila.some(v => v !== "") ? i + 1 : ultima, 0);
+}
+
+function copiarPestanas(libro) {
+  const previas = libro.getSheets();
+  const copias = [];
+  let sustituidas = false;
+  try {
+    conBloqueo(() => {
+      SpreadsheetApp.flush();
+      PESTANAS_COPIA.forEach(nombre => {
+        const hoja = hojaLibro(nombre);
+        if (!hoja) return;
+        const rango = hoja.getDataRange();
+        const valores = rango.getValues();
+        const formulas = rango.getFormulas().some(f => f.some(v => v !== ""));
+        copias.push({ nombre: nombre, hoja: hoja.copyTo(libro), filas: filasOcupadas(valores), valores: formulas ? valores : null });
+      });
+    });
+    if (!copias.length) throw new Error("No hay ninguna pestaña que copiar");
+    copias.forEach(c => {
+      if (!c.valores) return;
+      const fijos = c.valores.map(fila => fila.map(v => typeof v === "string" && v ? "'" + v : v));
+      c.hoja.getRange(1, 1, fijos.length, fijos[0].length).setValues(fijos);
+    });
+    SpreadsheetApp.flush();
+    copias.forEach(c => {
+      if (filasOcupadas(c.hoja.getDataRange().getValues()) !== c.filas) throw new Error("La copia de " + c.nombre + " no tiene las mismas filas que la original");
+      c.hoja.showSheet();
+    });
+    sustituidas = true;
+    previas.forEach(h => libro.deleteSheet(h));
+    copias.forEach(c => c.hoja.setName(c.nombre));
+    SpreadsheetApp.flush();
+    const movimientos = copias.filter(c => c.nombre === NOMBRE_HOJA)[0];
+    return movimientos ? Math.max(0, movimientos.filas - 1) : 0;
+  } catch (err) {
+    if (!sustituidas) copias.forEach(c => {
+      try {
+        libro.deleteSheet(c.hoja);
+      } catch (fallo) {
+        console.log("Quedó una pestaña a medias en la copia:", mensajeError(fallo));
+      }
+    });
+    throw err;
+  }
+}
+
+function conTurnoCopia(funcion) {
+  const turno = LockService.getUserLock();
+  if (!turno.tryLock(1000)) return { ok: false, error: ERROR_COPIA_EN_MARCHA };
+  try {
+    return funcion();
+  } finally {
+    turno.releaseLock();
+  }
+}
+
+function hacerCopiaHojas(tipo) {
+  const lista = leerCopiasHojas();
+  const deTipo = lista.filter(c => c.tipo === tipo).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
+  const pendiente = lista.filter(c => c.tipo === "pendiente")[0];
+  const llena = deTipo.length >= (tipo === "manual" ? 1 : MAX_COPIAS_MENSUALES);
+  const reutilizar = llena ? deTipo[0].id : pendiente ? pendiente.id : "";
+  const libro = libroCopia(reutilizar);
+  const movimientos = copiarPestanas(libro);
+  const fecha = instante();
+  libro.rename(TITULO_COPIA + (tipo === "manual" ? "manual " + fecha.slice(0, 10) : fecha.slice(0, 7)));
+  apuntarCopiaHojas({ id: libro.getId(), tipo: tipo, mes: fecha.slice(0, 7), fecha: fecha, movimientos: movimientos }, reutilizar);
+  return { ok: true };
+}
+
+function copiarHojas() {
+  return conTurnoCopia(() => {
+    const mes = instante().slice(0, 7);
+    if (leerCopiasHojas().some(c => c.tipo === "mensual" && c.mes === mes)) return { ok: true, copia: "ya_estaba" };
+    return conSeguimiento(CLAVE_SYNC_COPIA, () => hacerCopiaHojas("mensual"));
+  });
+}
+
+function copiarHojasAhora() {
+  return conTurnoCopia(() => Object.assign(hacerCopiaHojas("manual"), { copias_hojas: verCopiasHojas() }));
 }
 
 function listarCopias() {
