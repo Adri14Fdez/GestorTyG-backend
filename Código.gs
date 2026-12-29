@@ -1,4 +1,4 @@
-const VERSION_BACKEND = 24;
+const VERSION_BACKEND = 25;
 const DESPLIEGUE = "manual";
 const CLAVE_TOKEN = "TOKEN_SECRETO";
 const CLAVE_TOKEN_AVISOS = "TOKEN_AVISOS";
@@ -321,6 +321,7 @@ const CLAVE_PAGOS_RECIENTES = "pagos_recientes";
 const SEGUNDOS_PAGO_CRUZADO = 180;
 const MAX_PAGOS_RECIENTES = 40;
 const ERROR_TOKENS_DISTINTOS = "El token de la dirección y el del contenido no coinciden";
+const FORMATO_DIA = /^\d{4}-\d{2}-\d{2}$/;
 const FORMATO_INSTANTE = "yyyy-MM-dd'T'HH:mm:ssXXX";
 const CLAVE_SYNC_AUTOMATE = "SYNC_AUTOMATE";
 const CLAVE_SYNC_SUENO = "SYNC_SUENO";
@@ -367,8 +368,8 @@ const ACCIONES = {
   tarea_correo: datos => luego(tareaCorreo(datos), invalidarTareas),
   guardar_intereses_correo: guardarInteresesCorreo,
   interpretar_apunte: interpretarApunte,
-  guardar_apunte: datos => luego(guardarApunte(datos), invalidarTareas, invalidarPlanes),
-  deshacer_apunte: datos => luego(deshacerApunte(datos), invalidarTareas, invalidarPlanes),
+  guardar_apunte: datos => luego(guardarApunte(datos), invalidarTareas, () => olvidarCache(CLAVE_CACHE_PLANES)),
+  deshacer_apunte: datos => luego(deshacerApunte(datos), invalidarTareas, () => olvidarCache(CLAVE_CACHE_PLANES)),
   guardar_regla: guardarRegla,
   ajustar_regla: ajustarRegla,
   leer_regla: () => ({ ok: true, regla: leerRegla("") }),
@@ -635,15 +636,20 @@ function leerTransaccionWallet(datos, app) {
   return aviso;
 }
 
+function bancoPorAlias(perfil, texto) {
+  const normal = normalizarTexto(texto).trim();
+  const alias = (perfil.bancos.alias || []).filter(a => a.textos.some(x => normal === x || palabraEn(texto, x)))[0];
+  return alias ? alias.banco : "";
+}
+
 function claveBanco(texto) {
   if (!String(texto || "").trim()) return "";
   const perfil = perfilActual();
   const propios = bancosPropios(perfil);
   const propio = propios.filter(p => palabraEn(texto, p))[0];
   if (propio) return propio;
-  const normal = normalizarTexto(texto).trim();
-  const alias = (perfil.bancos.alias || []).filter(a => a.textos.some(x => normal === x || palabraEn(texto, x)))[0];
-  if (alias) return alias.banco;
+  const alias = bancoPorAlias(perfil, texto);
+  if (alias) return alias;
   const conocido = bancoConocido(texto);
   return conocido ? propioDeConocido(conocido, propios) : "";
 }
@@ -786,22 +792,22 @@ function unicos(clave) {
 }
 
 function limpiarNominas(lista) {
-  return (Array.isArray(lista) ? lista : []).filter(x => x && esDiaValido(x.fecha)).filter(unicos(x => x.fecha)).map(x => ({ fecha: String(x.fecha), origen: x.origen === "aviso" ? "aviso" : "mano" }))
+  return listaDe(lista).filter(x => x && esDiaValido(x.fecha)).filter(unicos(x => x.fecha)).map(x => ({ fecha: String(x.fecha), origen: x.origen === "aviso" ? "aviso" : "mano" }))
     .sort((a, b) => a.fecha < b.fecha ? -1 : 1).slice(-MAX_NOMINAS);
 }
 
 function limpiarFechados(lista, campos, negativos, maximo) {
   const porDia = {};
-  (Array.isArray(lista) ? lista : []).forEach(x => {
+  listaDe(lista).forEach(x => {
     if (x && esDiaValido(x.desde || x.fecha)) porDia[x.desde || x.fecha] = limpiarImportes(x, campos, negativos);
   });
   return Object.keys(porDia).sort().slice(-maximo).map(d => [d, porDia[d]]);
 }
 
 function limpiarCobro(objeto, apartados) {
-  const o = objeto && typeof objeto === "object" && !Array.isArray(objeto) ? objeto : {};
+  const o = objetoDe(objeto);
   const anclas = {};
-  const crudas = o.anclas && typeof o.anclas === "object" ? o.anclas : {};
+  const crudas = objetoDe(o.anclas);
   Object.keys(crudas).filter(k => /-01$/.test(k) && esDiaValido(k)).sort().slice(-MAX_ANCLAS).forEach(k => {
     anclas[k] = limpiarImportes(crudas[k], ["libre"].concat(apartados), true);
   });
@@ -982,7 +988,7 @@ function instalarActivadores() {
         resultado[clave] = falta ? "falta_health" : propios.length ? "quitado" : "apagado";
       }
     });
-    olvidarActivadores();
+    olvidarCache(CLAVE_CACHE_ACTIVADORES);
     return { ok: true, activadores_instalados: resultado, activadores: leerActivadores(true), version_backend: VERSION_BACKEND };
   });
 }
@@ -1125,12 +1131,6 @@ function inicializar(datos) {
     if (nuevo) respuesta.token = token;
     return respuesta;
   });
-}
-
-function olvidarActivadores() {
-  try {
-    CacheService.getScriptCache().remove(CLAVE_CACHE_ACTIVADORES);
-  } catch (err) {}
 }
 
 function ultimoGastoAviso(filas) {
@@ -1353,7 +1353,7 @@ function procesarImportacionLote(movimientos) {
 
     for (let i = 1; i < filasExistentes.length; i++) {
       const f = filasExistentes[i];
-      const clave = construirClaveDuplicado(formatearFechaCelda(f[0]), Math.abs(parseFloat(f[3]) || 0), f[4]);
+      const clave = construirClaveDuplicado(formatearFechaCelda(f[0]), importeCelda(f[3]), f[4]);
       clavesExistentes.set(clave, (clavesExistentes.get(clave) || 0) + 1);
     }
 
@@ -1363,8 +1363,8 @@ function procesarImportacionLote(movimientos) {
 
     movimientos.forEach(mov => {
       const fecha = String((mov && mov.fecha) || "").trim().substring(0, 10);
-      const importeNum = Math.round(Math.abs(parseFloat(mov && mov.importe)) * 100) / 100;
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || !isFinite(importeNum) || importeNum === 0) {
+      const importeNum = redondear(mov && mov.importe);
+      if (!FORMATO_DIA.test(fecha) || !isFinite(importeNum) || importeNum === 0) {
         omitidos++;
         return;
       }
@@ -1379,8 +1379,7 @@ function procesarImportacionLote(movimientos) {
       }
       clavesExistentes.set(clave, iguales + 1);
 
-      const horaTexto = String(mov.hora || "").trim().substring(0, 5);
-      const hora = /^\d{2}:\d{2}$/.test(horaTexto) ? horaTexto : "00:00";
+      const hora = horaMovimiento(mov.hora);
       const banco = textoSeguro(mov.banco, 40) || "Excel";
       const deducida = nombresCategorias().indexOf(mov.categoria) >= 0 && mov.categoria !== "Otros"
         ? mov.categoria
@@ -1416,16 +1415,15 @@ function modificarMovimiento(datos) {
   if (datos.accion === "editar_movimiento") {
     const mov = datos.movimiento || {};
     const fecha = String(mov.fecha || "").trim().substring(0, 10);
-    const importe = Math.round(Math.abs(parseFloat(mov.importe)) * 100) / 100;
-    const horaTexto = String(mov.hora || "").trim().substring(0, 5);
+    const importe = redondear(mov.importe);
     const concepto = textoSeguro(mov.concepto, 140);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return { ok: false, error: "Fecha no válida" };
+    if (!FORMATO_DIA.test(fecha)) return { ok: false, error: "Fecha no válida" };
     if (!isFinite(importe) || importe === 0) return { ok: false, error: "Importe no válido" };
     if (!concepto) return { ok: false, error: "El concepto no puede estar vacío" };
     if (nombresCategorias().indexOf(mov.categoria) < 0) return { ok: false, error: "Categoría no válida" };
     nuevaFila = [
       fecha,
-      /^\d{2}:\d{2}$/.test(horaTexto) ? horaTexto : "00:00",
+      horaMovimiento(mov.hora),
       textoSeguro(mov.banco, 40) || "Otro",
       importe,
       concepto,
@@ -1440,8 +1438,8 @@ function modificarMovimiento(datos) {
     }
 
     const actual = hoja.getRange(fila, 1, 1, COLUMNAS_GASTOS).getValues()[0];
-    const claveActual = construirClaveDuplicado(formatearFechaCelda(actual[0]), Math.abs(parseFloat(actual[3]) || 0), actual[4]);
-    const claveOriginal = construirClaveDuplicado(String(original.fecha || "").substring(0, 10), Math.abs(parseFloat(original.importe) || 0), original.concepto);
+    const claveActual = construirClaveDuplicado(formatearFechaCelda(actual[0]), importeCelda(actual[3]), actual[4]);
+    const claveOriginal = construirClaveDuplicado(String(original.fecha || "").substring(0, 10), importeCelda(original.importe), original.concepto);
     if (claveActual !== claveOriginal) {
       return { ok: false, error: "La hoja ha cambiado desde la última carga. Recarga el panel e inténtalo de nuevo." };
     }
@@ -1466,7 +1464,7 @@ function modificarMovimiento(datos) {
 
 function compartirGasto(datos) {
   const idGasto = String(datos.id_gasto || "").trim();
-  const partes = Array.isArray(datos.partes) ? datos.partes : [];
+  const partes = listaDe(datos.partes);
   if (!idGasto) return { ok: false, error: "Falta el gasto" };
 
   const limpias = [];
@@ -1500,7 +1498,7 @@ function compartirGasto(datos) {
     devoluciones.forEach(d => {
       if (String(d[1]) !== idGasto || esReembolsoComercio(d)) return;
       const clave = normalizarTexto(d[2]);
-      devuelto[clave] = { persona: d[2], importe: (devuelto[clave] ? devuelto[clave].importe : 0) + Math.abs(parseFloat(d[3]) || 0) };
+      devuelto[clave] = { persona: d[2], importe: (devuelto[clave] ? devuelto[clave].importe : 0) + importeCelda(d[3]) };
     });
     const claves = Object.keys(devuelto);
     for (let i = 0; i < claves.length; i++) {
@@ -1519,7 +1517,7 @@ function compartirGasto(datos) {
 
 function asignarBizum(datos) {
   const idBizum = String(datos.id_bizum || "").trim();
-  const lista = Array.isArray(datos.asignaciones) ? datos.asignaciones : [];
+  const lista = listaDe(datos.asignaciones);
   if (!idBizum) return { ok: false, error: "Falta el Bizum" };
 
   const limpias = [];
@@ -1555,7 +1553,7 @@ function asignarBizum(datos) {
     if (aCentimos(total) + enCompras > aCentimos(bizum.importe)) {
       return { ok: false, error: `De este ingreso ya hay ${textoCentimos(enCompras)} como reembolso de una compra` };
     }
-    const deudas = filasC.map(f => [String(f[0]), String(f[1]), Math.abs(parseFloat(f[2]) || 0)]);
+    const deudas = filasC.map(f => [String(f[0]), String(f[1]), importeCelda(f[2])]);
     let deudasNuevas = false;
     const nuevasD = [];
 
@@ -1567,7 +1565,7 @@ function asignarBizum(datos) {
       const deuda = deudas.find(d => d[0] === a.idGasto && normalizarTexto(d[1]) === normalizarTexto(a.persona));
       const devueltoOtros = filasD
         .filter(d => String(d[0]) !== idBizum && String(d[1]) === a.idGasto && normalizarTexto(d[2]) === normalizarTexto(a.persona))
-        .reduce((t, d) => t + Math.abs(parseFloat(d[3]) || 0), 0);
+        .reduce((t, d) => t + importeCelda(d[3]), 0);
       if (deuda) {
         if (a.importe > deuda[2] - devueltoOtros + 0.005) {
           return { ok: false, error: `A ${deuda[1]} solo le quedan ${(deuda[2] - devueltoOtros).toFixed(2)} € por devolver` };
@@ -1591,8 +1589,17 @@ function asignarBizum(datos) {
   });
 }
 
+function importeCelda(valor) {
+  return Math.abs(parseFloat(valor) || 0);
+}
+
+function horaMovimiento(valor) {
+  const hora = String(valor || "").trim().substring(0, 5);
+  return /^\d{2}:\d{2}$/.test(hora) ? hora : "00:00";
+}
+
 function aCentimos(valor) {
-  return Math.round(Math.abs(parseFloat(valor) || 0) * 100);
+  return Math.round(importeCelda(valor) * 100);
 }
 
 function textoCentimos(centimos) {
@@ -1767,14 +1774,14 @@ function clasificarConIA(concepto, importe) {
 
 function limpiarPresupuesto(objeto, apartados) {
   const APARTADOS = apartados;
-  const datos = objeto && typeof objeto === "object" ? objeto : {};
+  const datos = objetoDe(objeto);
   const dia = parseInt(datos.dia_inicio, 10);
   return {
     inicio: esClaveCiclo(datos.inicio) ? String(datos.inicio) : "",
     dia_inicio: dia >= 1 && dia <= 31 ? dia : DIA_INICIO_DEFECTO,
     ajustes: limpiarImportes(datos.ajustes, APARTADOS, true),
     meses: limpiarCiclos(datos.meses, ["base"].concat(APARTADOS), false),
-    cierres: ultimosCierres(limpiarCiclos(datos.cierres, APARTADOS, true)),
+    cierres: ultimasClaves(limpiarCiclos(datos.cierres, APARTADOS, true), MAX_CIERRES),
     correcciones: limpiarCorrecciones(datos.correcciones, APARTADOS),
     cobro: limpiarCobro(datos.cobro, APARTADOS),
     suscripciones_canceladas: limpiarCanceladas(datos.suscripciones_canceladas),
@@ -1790,7 +1797,7 @@ function limpiarPresupuesto(objeto, apartados) {
 }
 
 function limpiarCuadre(objeto) {
-  const o = objeto && typeof objeto === "object" && !Array.isArray(objeto) ? objeto : {};
+  const o = objetoDe(objeto);
   const pendientes = parseInt(o.pendientes, 10);
   return {
     hecho: esDiaValido(o.hecho) ? String(o.hecho) : "",
@@ -1798,16 +1805,16 @@ function limpiarCuadre(objeto) {
     saldo: numeroEntre(o.saldo, -MAX_OBJETIVO, MAX_OBJETIVO),
     diferencia: numeroEntre(o.diferencia, -MAX_OBJETIVO, MAX_OBJETIVO),
     pendientes: pendientes > 0 ? Math.min(pendientes, 9999) : 0,
-    ignorados: (Array.isArray(o.ignorados) ? o.ignorados : []).filter(x => x && CLAVE_IGNORADO.test(String(x.clave || "")) && esDiaValido(x.dia)).filter(unicos(x => x.clave)).map(x => ({ clave: String(x.clave), dia: String(x.dia) })).slice(-MAX_IGNORADOS)
+    ignorados: listaDe(o.ignorados).filter(x => x && CLAVE_IGNORADO.test(String(x.clave || "")) && esDiaValido(x.dia)).filter(unicos(x => x.clave)).map(x => ({ clave: String(x.clave), dia: String(x.dia) })).slice(-MAX_IGNORADOS)
   };
 }
 
 function cambiarCuadre(actual, cambios) {
   const previo = limpiarCuadre(actual);
-  const ultimo = cambios.ultimo && typeof cambios.ultimo === "object" && !Array.isArray(cambios.ultimo) ? cambios.ultimo : null;
+  const ultimo = esObjetoPlano(cambios.ultimo) ? cambios.ultimo : null;
   const base = ultimo ? limpiarCuadre(ultimo) : previo;
   if (ultimo && (!base.hecho || !base.hasta)) return { error: "Fecha de cuadre no válida" };
-  const marcas = cambios.ignorados && typeof cambios.ignorados === "object" && !Array.isArray(cambios.ignorados) ? cambios.ignorados : {};
+  const marcas = objetoDe(cambios.ignorados);
   const hoy = hoyMadrid();
   const limite = diaMadrid(new Date(Date.now() - DIAS_IGNORADO * 86400000));
   const ignorados = previo.ignorados
@@ -1818,22 +1825,20 @@ function cambiarCuadre(actual, cambios) {
 
 function limpiarResumenes(objeto) {
   const limpio = {};
-  if (!objeto || typeof objeto !== "object" || Array.isArray(objeto)) return limpio;
+  if (!esObjetoPlano(objeto)) return limpio;
   Object.keys(objeto).filter(esClaveCiclo).sort().forEach(clave => {
     const resumen = limpiarResumen(objeto[clave]);
     if (resumen) limpio[clave] = resumen;
   });
-  const recientes = {};
-  Object.keys(limpio).slice(-MAX_RESUMENES).forEach(clave => { recientes[clave] = limpio[clave]; });
-  return recientes;
+  return ultimasClaves(limpio, MAX_RESUMENES);
 }
 
 function limpiarResumen(r) {
-  if (!r || typeof r !== "object" || Array.isArray(r)) return null;
+  if (!esObjetoPlano(r)) return null;
   const gasto = numeroEntre(r.gasto, 0, MAX_IMPORTE_RESUMEN);
   if (gasto === null) return null;
   const cat = {};
-  if (r.cat && typeof r.cat === "object" && !Array.isArray(r.cat)) {
+  if (esObjetoPlano(r.cat)) {
     Object.keys(r.cat).slice(0, MAX_CATEGORIAS_RESUMEN).forEach(nombre => {
       const clave = String(nombre).trim().substring(0, 40);
       const n = numeroEntre(r.cat[nombre], 0, MAX_IMPORTE_RESUMEN);
@@ -1853,17 +1858,11 @@ function limpiarResumen(r) {
 }
 
 function limpiarHistoricoCiclos(h) {
-  const o = h && typeof h === "object" && !Array.isArray(h) ? h : {};
+  const o = objetoDe(h);
   return {
     hecho: esDiaValido(o.hecho) ? String(o.hecho) : "",
     primera: esDiaValido(o.primera) ? String(o.primera) : ""
   };
-}
-
-function ultimosCierres(cierres) {
-  const recientes = {};
-  Object.keys(cierres).sort().slice(-MAX_CIERRES).forEach(clave => { recientes[clave] = cierres[clave]; });
-  return recientes;
 }
 
 function limpiarBloqueConfig(bloque, objeto, apartados) {
@@ -1913,7 +1912,7 @@ function leerCeldasBloque(celdas) {
   if (!texto || Number(desmarcarCelda(celdas[0])) !== texto.length || desmarcarCelda(celdas[1]) !== huellaConfig(texto)) return null;
   try {
     const datos = JSON.parse(texto);
-    return datos && typeof datos === "object" && !Array.isArray(datos) ? datos : null;
+    return esObjetoPlano(datos) ? datos : null;
   } catch (err) {
     return null;
   }
@@ -1984,7 +1983,7 @@ function leerConfig(enBloqueo) {
   if (!enBloqueo) {
     const rapida = interpretarConfig(valoresHoja(HOJA_CONFIG));
     if (!rapida.error) return conPerfil(rapida);
-    olvidarInfoLibro();
+    olvidarCache(CLAVE_CACHE_LIBRO);
   }
   const actual = leerConfigHoja();
   if (!actual.vacia || configCreada()) return conPerfil(actual);
@@ -2212,7 +2211,7 @@ function validarImportada(objeto) {
     const bloque = BLOQUES_CONFIG[i];
     const original = objeto[bloque];
     if (bloque === "perfil" && original === undefined) continue;
-    if (!original || typeof original !== "object" || Array.isArray(original)) return { error: "Al archivo le falta el bloque «" + bloque + "»" };
+    if (!esObjetoPlano(original)) return { error: "Al archivo le falta el bloque «" + bloque + "»" };
     const limpio = limpiarBloqueConfig(bloque, original, apartados);
     const completo = bloque === "perfil" ? completarPerfil(original, limpio) : Object.assign({}, original);
     CAMPOS_AMPLIADOS[bloque].forEach(campo => { if (completo[campo] === undefined) completo[campo] = limpio[campo]; });
@@ -2271,6 +2270,34 @@ function esObjetoPlano(valor) {
   return !!valor && typeof valor === "object" && !Array.isArray(valor);
 }
 
+function objetoDe(valor) {
+  return esObjetoPlano(valor) ? valor : {};
+}
+
+function listaDe(valor) {
+  return Array.isArray(valor) ? valor : [];
+}
+
+function ultimasClaves(objeto, maximo) {
+  const recientes = {};
+  Object.keys(objeto).sort().slice(-maximo).forEach(clave => { recientes[clave] = objeto[clave]; });
+  return recientes;
+}
+
+function conMarcas(lista, marcas) {
+  return (lista || []).filter(x => !Object.prototype.hasOwnProperty.call(marcas, x)).concat(Object.keys(marcas).filter(x => marcas[x] === true));
+}
+
+function porFechaReciente(a, b) {
+  return a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0;
+}
+
+function olvidarCache(claves) {
+  try {
+    CacheService.getScriptCache().removeAll([].concat(claves));
+  } catch (err) {}
+}
+
 function textoPerfil(valor, maximo) {
   return typeof valor === "string" ? valor.replace(/\s+/g, " ").trim().substring(0, maximo).trim() : "";
 }
@@ -2278,7 +2305,7 @@ function textoPerfil(valor, maximo) {
 function textosPerfil(lista, maximo, largo, transformar) {
   const vistos = Object.create(null);
   const salida = [];
-  (Array.isArray(lista) ? lista : []).forEach(v => {
+  listaDe(lista).forEach(v => {
     let t = textoPerfil(v, largo);
     if (t && transformar) t = transformar(t);
     const clave = normalizarTexto(t);
@@ -2320,7 +2347,7 @@ function perfilDefecto() {
 }
 
 function limpiarModulos(objeto, defecto) {
-  const o = esObjetoPlano(objeto) ? objeto : {};
+  const o = objetoDe(objeto);
   const limpio = {};
   MODULOS.forEach(m => { limpio[m] = typeof o[m] === "boolean" ? o[m] : defecto[m]; });
   return limpio;
@@ -2340,7 +2367,7 @@ function limpiarCategoriasPerfil(lista, defecto) {
 function coleccionPerfil(lista, maximo, limpiar, clave) {
   const vistos = Object.create(null);
   const salida = [];
-  (Array.isArray(lista) ? lista : []).forEach(x => {
+  listaDe(lista).forEach(x => {
     const limpio = esObjetoPlano(x) && salida.length < maximo ? limpiar(x, salida.length) : null;
     if (!limpio) return;
     const id = clave ? clave(limpio) : salida.length;
@@ -2424,7 +2451,7 @@ function limpiarFormatosImportar(lista) {
     const banco = textoPerfil(f.banco, 40);
     const firma = textoLimpio(f.firma, MAX_FIRMA_IMPORTAR);
     const fila = enteroPerfil(f.fila, 0, 39);
-    const c = esObjetoPlano(f.columnas) ? f.columnas : {};
+    const c = objetoDe(f.columnas);
     const columnas = {};
     ROLES_IMPORTAR.forEach(r => { columnas[r] = enteroPerfil(c[r], -1, 99) === null ? -1 : c[r]; });
     const usadas = ROLES_IMPORTAR.map(r => columnas[r]).filter(i => i >= 0);
@@ -2456,9 +2483,9 @@ function aliasPropio(texto) {
 }
 
 function limpiarPerfil(objeto) {
-  const o = esObjetoPlano(objeto) ? objeto : {};
+  const o = objetoDe(objeto);
   const d = perfilDefecto();
-  const parte = (clave) => esObjetoPlano(o[clave]) ? o[clave] : {};
+  const parte = (clave) => objetoDe(o[clave]);
   const tiene = (obj, clave) => Object.prototype.hasOwnProperty.call(obj, clave);
   const bancos = parte("bancos");
   const clases = parte("clases");
@@ -2466,7 +2493,7 @@ function limpiarPerfil(objeto) {
   const trabajo = parte("trabajo");
   const correos = parte("correos");
   const habitos = parte("habitos");
-  const pasos = esObjetoPlano(habitos.pasos) ? habitos.pasos : {};
+  const pasos = objetoDe(habitos.pasos);
   const apartados = tiene(o, "apartados") ? textosPerfil(o.apartados, MAX_APARTADOS, 30).filter(a => normalizarTexto(a) !== normalizarTexto(SIN_APARTADO)) : d.apartados;
   const activos = apartados.map(normalizarTexto);
   const objetivo = enteroPerfil(pasos.objetivo, 0, MAX_PASOS);
@@ -2582,9 +2609,7 @@ function recordarPerfil(perfil) {
 
 function olvidarPerfil() {
   PERFIL = null;
-  try {
-    CacheService.getScriptCache().remove(CLAVE_CACHE_PERFIL);
-  } catch (err) {}
+  olvidarCache(CLAVE_CACHE_PERFIL);
 }
 
 function nombreUsuario() {
@@ -2702,10 +2727,7 @@ function olvidarCachesPerfil(previo, nuevo) {
   if (previo.clases.calendario !== nuevo.clases.calendario) claves.push(CLAVE_CACHE_CLASES, CLAVE_CACHE_ASIGNATURAS);
   if (previo.planes.calendario !== nuevo.planes.calendario) claves.push(CLAVE_CACHE_PLANES);
   if (previo.trabajo.calendario !== nuevo.trabajo.calendario) claves.push(CLAVE_CACHE_TRABAJO);
-  if (!claves.length) return;
-  try {
-    CacheService.getScriptCache().removeAll(claves);
-  } catch (err) {}
+  if (claves.length) olvidarCache(claves);
 }
 
 function apagado(modulo) {
@@ -2764,9 +2786,9 @@ function limpiarPagada(p) {
 function limpiarMetas(lista) {
   const hoy = hoyMadrid();
   const vistos = Object.create(null);
-  const todas = (Array.isArray(lista) ? lista : [])
+  const todas = listaDe(lista)
     .map(m => {
-      const o = m && typeof m === "object" ? m : {};
+      const o = objetoDe(m);
       let id = String(o.id || "").trim();
       if (!/^[A-Za-z0-9_-]{1,16}$/.test(id) || vistos[id]) id = "m" + Utilities.getUuid().replace(/-/g, "").substring(0, 10);
       vistos[id] = true;
@@ -2776,7 +2798,7 @@ function limpiarMetas(lista) {
         nombre: textoLimpio(o.nombre, 40),
         objetivo: numeroEntre(o.objetivo, 0.01, MAX_OBJETIVO),
         reparto: pagada ? 0 : numeroEntre(o.reparto, 0, 100),
-        limite: /^\d{4}-(0[1-9]|1[0-2])$/.test(String(o.limite || "")) ? String(o.limite) : "",
+        limite: esClaveCiclo(o.limite) ? String(o.limite) : "",
         creada: esDiaValido(o.creada) ? String(o.creada) : hoy,
         inicial: numeroEntre(o.inicial, 0, MAX_OBJETIVO) || 0,
         ajuste: numeroEntre(o.ajuste, -MAX_OBJETIVO, MAX_OBJETIVO) || 0,
@@ -2790,9 +2812,9 @@ function limpiarMetas(lista) {
 }
 
 function limpiarCubiertos(lista) {
-  return (Array.isArray(lista) ? lista : [])
+  return listaDe(lista)
     .map(x => {
-      const o = x && typeof x === "object" ? x : {};
+      const o = objetoDe(x);
       return {
         fecha: esDiaValido(o.fecha) ? String(o.fecha) : "",
         gasto: esIdMovimiento(o.gasto) ? String(o.gasto) : "",
@@ -2810,7 +2832,7 @@ function limpiarCubiertos(lista) {
 }
 
 function idsMovimiento(lista, maximo) {
-  return (Array.isArray(lista) ? lista : [])
+  return listaDe(lista)
     .map(id => String(id == null ? "" : id).trim())
     .filter(esIdMovimiento)
     .filter(unicos())
@@ -2822,9 +2844,9 @@ function limpiarDescartados(lista) {
 }
 
 function limpiarTraspasos(lista) {
-  return (Array.isArray(lista) ? lista : [])
+  return listaDe(lista)
     .map(x => {
-      const o = x && typeof x === "object" ? x : {};
+      const o = objetoDe(x);
       return {
         entrada: esIdMovimiento(o.entrada) ? String(o.entrada) : "",
         ingreso: esIdMovimiento(o.ingreso) ? String(o.ingreso) : "",
@@ -2837,8 +2859,8 @@ function limpiarTraspasos(lista) {
 }
 
 function limpiarAhorro(objeto, previo) {
-  const o = objeto && typeof objeto === "object" ? objeto : {};
-  const p = previo && typeof previo === "object" ? previo : {};
+  const o = objetoDe(objeto);
+  const p = objetoDe(previo);
   const saldo = o.saldo === null || o.saldo === undefined || o.saldo === "" ? null : numeroEntre(o.saldo, 0, MAX_OBJETIVO);
   const aportacion = o.aportacion === null || o.aportacion === undefined || o.aportacion === "" ? null : numeroEntre(o.aportacion, 0, MAX_OBJETIVO);
   const retencion = numeroEntre(o.retencion, 0, MAX_RETENCION);
@@ -2867,7 +2889,7 @@ function textoLimpio(valor, maximo) {
 }
 
 function limpiarPeriodico(objeto, apartados) {
-  const o = objeto && typeof objeto === "object" ? objeto : {};
+  const o = objetoDe(objeto);
   const nombre = textoLimpio(o.nombre, 40);
   const importe = numeroEntre(o.importe, 0.01, MAX_OBJETIVO);
   const cada = Number(o.cada);
@@ -2895,7 +2917,7 @@ function limpiarPeriodico(objeto, apartados) {
 }
 
 function limpiarPeriodicos(lista, apartados) {
-  return (Array.isArray(lista) ? lista : [])
+  return listaDe(lista)
     .map(p => limpiarPeriodico(p, apartados))
     .filter(Boolean)
     .filter(unicos(p => p.id))
@@ -2903,7 +2925,7 @@ function limpiarPeriodicos(lista, apartados) {
 }
 
 function limpiarComercios(lista) {
-  return (Array.isArray(lista) ? lista : [])
+  return listaDe(lista)
     .map(c => textoLimpio(c, 60))
     .filter(Boolean)
     .filter(unicos())
@@ -2930,14 +2952,14 @@ function cambiarPeriodicos(actuales, cambios, apartados) {
 }
 
 function limpiarPequenos(objeto) {
-  const o = objeto && typeof objeto === "object" ? objeto : {};
-  const desde = /^\d{4}-\d{2}-\d{2}$/.test(String(o.desde || "")) ? String(o.desde) : PEQUENOS_DESDE;
+  const o = objetoDe(objeto);
+  const desde = FORMATO_DIA.test(String(o.desde || "")) ? String(o.desde) : PEQUENOS_DESDE;
   return { desde: desde, sacados: idsMovimiento(o.sacados, MAX_PEQUENOS) };
 }
 
 function limpiarPlanGym(plan) {
-  const o = plan && typeof plan === "object" ? plan : {};
-  const rutinas = (Array.isArray(o.rutinas) ? o.rutinas : [])
+  const o = objetoDe(plan);
+  const rutinas = listaDe(o.rutinas)
     .map(r => String(r || "").replace(/\s+/g, " ").trim().substring(0, 40))
     .filter(Boolean)
     .filter(unicos(r => r.toLowerCase()))
@@ -2954,7 +2976,7 @@ function limpiarCanceladas(objeto) {
   Object.keys(objeto).forEach(clave => {
     const nombre = String(clave).trim().substring(0, 60);
     const fecha = String(objeto[clave] || "");
-    if (nombre && /^\d{4}-\d{2}-\d{2}$/.test(fecha)) limpio[nombre] = fecha;
+    if (nombre && FORMATO_DIA.test(fecha)) limpio[nombre] = fecha;
   });
   return limpio;
 }
@@ -2982,6 +3004,22 @@ function limpiarCiclos(objeto, campos, negativos) {
   return limpio;
 }
 
+function unirCanceladas(actuales, cambios) {
+  const unidas = Object.assign({}, actuales);
+  Object.keys(cambios).forEach(clave => {
+    const nombre = String(clave).trim().substring(0, 60);
+    if (!nombre) return;
+    if (cambios[clave] === null) delete unidas[nombre];
+    else if (FORMATO_DIA.test(String(cambios[clave]))) unidas[nombre] = String(cambios[clave]);
+  });
+  const ultimas = {};
+  Object.keys(unidas)
+    .sort((a, b) => unidas[a] < unidas[b] ? -1 : 1)
+    .slice(-MAX_CANCELADAS)
+    .forEach(clave => { ultimas[clave] = unidas[clave]; });
+  return ultimas;
+}
+
 function guardarPresupuesto(datos) {
   const cambios = datos && datos.presupuesto;
   if (!cambios || typeof cambios !== "object") return { ok: false, error: "Presupuesto no válido" };
@@ -3007,14 +3045,14 @@ function guardarPresupuesto(datos) {
     }
     if (cambios.ajustes !== undefined) actual.ajustes = limpiarImportes(cambios.ajustes, APARTADOS, true);
     const meses = limpiarCiclos(cambios.meses, ["base"].concat(APARTADOS), false);
-    Object.keys(meses).forEach(clave => { actual.meses[clave] = meses[clave]; });
+    Object.assign(actual.meses, meses);
     const cierres = limpiarCiclos(cambios.cierres, APARTADOS, true);
-    Object.keys(cierres).forEach(clave => { actual.cierres[clave] = cierres[clave]; });
-    actual.cierres = ultimosCierres(actual.cierres);
+    Object.assign(actual.cierres, cierres);
+    actual.cierres = ultimasClaves(actual.cierres, MAX_CIERRES);
     if (cambios.resumenes !== undefined) {
-      if (!cambios.resumenes || typeof cambios.resumenes !== "object" || Array.isArray(cambios.resumenes)) return { ok: false, error: "Resúmenes de ciclo no válidos" };
+      if (!esObjetoPlano(cambios.resumenes)) return { ok: false, error: "Resúmenes de ciclo no válidos" };
       const resumenes = limpiarResumenes(cambios.resumenes);
-      Object.keys(resumenes).forEach(clave => { actual.resumenes[clave] = resumenes[clave]; });
+      Object.assign(actual.resumenes, resumenes);
       actual.resumenes = limpiarResumenes(actual.resumenes);
     }
     if (cambios.historico_ciclos !== undefined) {
@@ -3026,44 +3064,30 @@ function guardarPresupuesto(datos) {
       actual.correcciones = limpiarCorrecciones(cambios.correcciones, APARTADOS);
     }
     if (cambios.cobro !== undefined) {
-      if (!cambios.cobro || typeof cambios.cobro !== "object" || Array.isArray(cambios.cobro)) return { ok: false, error: "Modo de las cuotas no válido" };
+      if (!esObjetoPlano(cambios.cobro)) return { ok: false, error: "Modo de las cuotas no válido" };
       actual.cobro = unirCobro(actual.cobro, cambios.cobro, APARTADOS);
       if (cambios.cobro.activo === true && !actual.cobro.activo) return { ok: false, error: "Faltan datos para sumar las cuotas al cobrar" };
     }
-    const canceladas = cambios.suscripciones_canceladas;
-    if (canceladas && typeof canceladas === "object") {
-      Object.keys(canceladas).forEach(clave => {
-        const nombre = String(clave).trim().substring(0, 60);
-        if (!nombre) return;
-        if (canceladas[clave] === null) delete actual.suscripciones_canceladas[nombre];
-        else if (/^\d{4}-\d{2}-\d{2}$/.test(String(canceladas[clave]))) actual.suscripciones_canceladas[nombre] = String(canceladas[clave]);
-      });
-      const ultimas = {};
-      Object.keys(actual.suscripciones_canceladas)
-        .sort((a, b) => actual.suscripciones_canceladas[a] < actual.suscripciones_canceladas[b] ? -1 : 1)
-        .slice(-MAX_CANCELADAS)
-        .forEach(clave => { ultimas[clave] = actual.suscripciones_canceladas[clave]; });
-      actual.suscripciones_canceladas = ultimas;
+    if (cambios.suscripciones_canceladas && typeof cambios.suscripciones_canceladas === "object") {
+      actual.suscripciones_canceladas = unirCanceladas(actual.suscripciones_canceladas, cambios.suscripciones_canceladas);
     }
     if (cambios.gym_plan !== undefined) actual.gym_plan = limpiarPlanGym(cambios.gym_plan);
     if (cambios.pequenos !== undefined) actual.pequenos = limpiarPequenos(cambios.pequenos);
     const noReembolsos = cambios.reembolsos_descartados;
-    if (noReembolsos && typeof noReembolsos === "object" && !Array.isArray(noReembolsos)) {
-      const quedan = (actual.reembolsos_descartados || []).filter(id => !Object.prototype.hasOwnProperty.call(noReembolsos, id));
-      actual.reembolsos_descartados = limpiarDescartados(quedan.concat(Object.keys(noReembolsos).filter(id => noReembolsos[id] === true)));
+    if (esObjetoPlano(noReembolsos)) {
+      actual.reembolsos_descartados = limpiarDescartados(conMarcas(actual.reembolsos_descartados, noReembolsos));
     }
-    if (cambios.periodicos && typeof cambios.periodicos === "object" && !Array.isArray(cambios.periodicos)) {
+    if (esObjetoPlano(cambios.periodicos)) {
       const resultado = cambiarPeriodicos(actual.periodicos, cambios.periodicos, APARTADOS);
       if (resultado.error) return { ok: false, error: resultado.error };
       actual.periodicos = resultado.lista;
     }
     const noPeriodicos = cambios.periodicos_descartados;
-    if (noPeriodicos && typeof noPeriodicos === "object" && !Array.isArray(noPeriodicos)) {
-      const quedan = (actual.periodicos_descartados || []).filter(c => !Object.prototype.hasOwnProperty.call(noPeriodicos, c));
-      actual.periodicos_descartados = limpiarComercios(quedan.concat(Object.keys(noPeriodicos).filter(c => noPeriodicos[c] === true)));
+    if (esObjetoPlano(noPeriodicos)) {
+      actual.periodicos_descartados = limpiarComercios(conMarcas(actual.periodicos_descartados, noPeriodicos));
     }
     if (cambios.cuadre !== undefined) {
-      if (!cambios.cuadre || typeof cambios.cuadre !== "object" || Array.isArray(cambios.cuadre)) return { ok: false, error: "Cuadre no válido" };
+      if (!esObjetoPlano(cambios.cuadre)) return { ok: false, error: "Cuadre no válido" };
       const resultado = cambiarCuadre(actual.cuadre, cambios.cuadre);
       if (resultado.error) return { ok: false, error: resultado.error };
       actual.cuadre = resultado.cuadre;
@@ -3127,8 +3151,7 @@ function borrarFila(hoja, columna, valor) {
 }
 
 function leerFilas(hoja) {
-  if (!hoja || hoja.getLastRow() < 2) return [];
-  return hoja.getDataRange().getValues().slice(1).filter(f => String(f[0]) !== "");
+  return hoja && hoja.getLastRow() > 1 ? filasConDatos(hoja.getDataRange().getValues()) : [];
 }
 
 function reescribir(hoja, filasPrevias, nuevas, columnas) {
@@ -3149,7 +3172,7 @@ function hojaConCabecera(nombre, cabecera) {
   let hoja = libro.getSheetByName(nombre);
   if (!hoja) {
     hoja = libro.insertSheet(nombre);
-    olvidarInfoLibro();
+    olvidarCache(CLAVE_CACHE_LIBRO);
     hoja.getRange(1, 1, 1, cabecera.length).setValues([cabecera]);
     hoja.setFrozenRows(1);
   }
@@ -3171,7 +3194,7 @@ function leerMovimientosPorId() {
   const mapa = {};
   for (let i = 1; i < filas.length; i++) {
     const id = String(filas[i][COL_ID - 1] || "");
-    if (id) mapa[id] = { importe: Math.abs(parseFloat(filas[i][3]) || 0), categoria: filas[i][5] };
+    if (id) mapa[id] = { importe: importeCelda(filas[i][3]), categoria: filas[i][5] };
   }
   return mapa;
 }
@@ -3251,7 +3274,7 @@ function aplicarHuellas(respuesta, texto) {
   } catch (err) {
     previas = null;
   }
-  if (!previas || typeof previas !== "object" || Array.isArray(previas)) previas = {};
+  if (!esObjetoPlano(previas)) previas = {};
   const huellas = {};
   const sinCambios = [];
   const activos = respuesta.perfil ? modulosEfectivos(respuesta.perfil) : null;
@@ -3270,25 +3293,50 @@ function aplicarHuellas(respuesta, texto) {
   respuesta.sin_cambios = sinCambios;
 }
 
-function construirRespuesta(usarLote) {
-  const libro = medir("libro_abrir", () => SpreadsheetApp.getActiveSpreadsheet());
+function prepararLectura(usarLote, libro, previo) {
   LECTURA = {};
   PROPIEDADES = null;
-  const previo = PERFIL || medir("perfil_cache", () => perfilEnCache());
-  if (usarLote) {
-    try {
-      PROPIEDADES = medir("propiedades", () => PropertiesService.getScriptProperties().getProperties());
-    } catch (err) {
-      PROPIEDADES = null;
-    }
-    try {
-      LECTURA = medir("hojas_lote", () => leerHojasLote(libro, previo ? modulosEfectivos(previo) : null));
-    } catch (err) {
-      marcarPerf("hojas_lote_error", mensajeError(err));
-      olvidarInfoLibro();
-      LECTURA = {};
-    }
+  if (!usarLote) return;
+  try {
+    PROPIEDADES = medir("propiedades", () => PropertiesService.getScriptProperties().getProperties());
+  } catch (err) {
+    PROPIEDADES = null;
   }
+  try {
+    LECTURA = medir("hojas_lote", () => leerHojasLote(libro, previo ? modulosEfectivos(previo) : null));
+  } catch (err) {
+    marcarPerf("hojas_lote_error", mensajeError(err));
+    olvidarCache(CLAVE_CACHE_LIBRO);
+    LECTURA = {};
+  }
+}
+
+function gastosDesde(filas, desde, compartidos, devoluciones) {
+  const vinculados = {};
+  compartidos.forEach(c => { vinculados[c.id_gasto] = true; });
+  devoluciones.forEach(d => { vinculados[d.id_bizum] = true; vinculados[d.id_gasto] = true; });
+
+  const inicioGastos = Date.now();
+  const gastos = [];
+  for (let i = 1; i < filas.length; i++) {
+    const f = filas[i];
+    const id = String(f[COL_ID - 1] || "");
+    const fecha = formatearFechaCelda(f[0]);
+    if (FORMATO_DIA.test(fecha) && fecha < desde && !vinculados[id]) continue;
+    gastos.push(filaGasto(f, i, fecha));
+  }
+  if (PERF) {
+    sumarPerf("gastos_procesar", Date.now() - inicioGastos);
+    marcarPerf("filas_gastos", filas.length - 1);
+    marcarPerf("gastos_enviados", gastos.length);
+  }
+  return gastos.reverse();
+}
+
+function construirRespuesta(usarLote) {
+  const libro = medir("libro_abrir", () => SpreadsheetApp.getActiveSpreadsheet());
+  const previo = PERFIL || medir("perfil_cache", () => perfilEnCache());
+  prepararLectura(usarLote, libro, previo);
   const config = medir("hoja_config", () => leerConfig(false));
   const perfil = PERFIL || config.perfil || limpiarPerfil(null);
   PERFIL = perfil;
@@ -3309,26 +3357,8 @@ function construirRespuesta(usarLote) {
   const compartidos = (activos.gastos ? medir("hoja_compartidos", () => filasConDatos(valoresHoja(HOJA_COMPARTIDOS))) : []).map(filaCompartido);
   const devoluciones = (activos.gastos ? medir("hoja_devoluciones", () => filasConDatos(valoresHoja(HOJA_DEVOLUCIONES))) : []).map(filaDevolucion);
 
-  const vinculados = {};
-  compartidos.forEach(c => { vinculados[c.id_gasto] = true; });
-  devoluciones.forEach(d => { vinculados[d.id_bizum] = true; vinculados[d.id_gasto] = true; });
-
   const desde = inicioVentana(0);
-
-  const inicioGastos = Date.now();
-  const gastos = [];
-  for (let i = 1; i < filas.length; i++) {
-    const f = filas[i];
-    const id = String(f[COL_ID - 1] || "");
-    const fecha = formatearFechaCelda(f[0]);
-    if (/^\d{4}-\d{2}-\d{2}$/.test(fecha) && fecha < desde && !vinculados[id]) continue;
-    gastos.push(filaGasto(f, i, fecha));
-  }
-  if (PERF) {
-    sumarPerf("gastos_procesar", Date.now() - inicioGastos);
-    marcarPerf("filas_gastos", filas.length - 1);
-    marcarPerf("gastos_enviados", gastos.length);
-  }
+  const gastos = gastosDesde(filas, desde, compartidos, devoluciones);
 
   const tareas = activos.tareas ? medir("tareas", () => leerTareasCache()) : tareasVacias();
   const calendario = (modulo, nombre, leer) => {
@@ -3352,7 +3382,7 @@ function construirRespuesta(usarLote) {
     version_backend: VERSION_BACKEND,
     despliegue: DESPLIEGUE,
     categorias: perfil.categorias,
-    gastos: gastos.reverse(),
+    gastos: gastos,
     compartidos: compartidos,
     devoluciones: devoluciones,
     tareas: tareas,
@@ -3417,11 +3447,11 @@ function filaGasto(f, i, fecha) {
 }
 
 function filaCompartido(f) {
-  return { id_gasto: String(f[0]), persona: String(f[1]), importe: Math.abs(parseFloat(f[2]) || 0) };
+  return { id_gasto: String(f[0]), persona: String(f[1]), importe: importeCelda(f[2]) };
 }
 
 function filaDevolucion(f) {
-  return { id_bizum: String(f[0]), id_gasto: String(f[1]), persona: String(f[2]), importe: Math.abs(parseFloat(f[3]) || 0) };
+  return { id_bizum: String(f[0]), id_gasto: String(f[1]), persona: String(f[2]), importe: importeCelda(f[3]) };
 }
 
 function historicoGastos(datos) {
@@ -3437,7 +3467,7 @@ function historicoGastos(datos) {
   for (let i = 1; i < filas.length; i++) {
     const f = filas[i];
     const fecha = formatearFechaCelda(f[0]);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) continue;
+    if (!FORMATO_DIA.test(fecha)) continue;
     if (!primera || fecha < primera) primera = fecha;
     if (fecha < desde || fecha >= hasta) continue;
     const gasto = filaGasto(f, i, fecha);
@@ -3529,12 +3559,6 @@ function infoLibro(libro) {
     cache.put(CLAVE_CACHE_LIBRO, JSON.stringify(info), SEGUNDOS_CACHE_LIBRO);
   } catch (err) {}
   return info;
-}
-
-function olvidarInfoLibro() {
-  try {
-    CacheService.getScriptCache().remove(CLAVE_CACHE_LIBRO);
-  } catch (err) {}
 }
 
 function leerHojasLote(libro, activos) {
@@ -3673,12 +3697,6 @@ function leerPlanesCache() {
   return leerCalendarioCache(CLAVE_CACHE_PLANES, SEGUNDOS_CACHE_PLANES, leerPlanes);
 }
 
-function invalidarPlanes() {
-  try {
-    CacheService.getScriptCache().remove(CLAVE_CACHE_PLANES);
-  } catch (err) {}
-}
-
 function leerCalendarioCache(clave, segundos, lector) {
   const cache = CacheService.getScriptCache();
   const guardado = FRESCO ? null : medir("cache_leer_" + clave, () => cache.get(clave));
@@ -3708,7 +3726,7 @@ function fechaLimite(dias) {
 }
 
 function esFechaValida(valor) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(valor) && !isNaN(new Date(valor + "T12:00:00").getTime());
+  return FORMATO_DIA.test(valor) && !isNaN(new Date(valor + "T12:00:00").getTime());
 }
 
 function hojaGym() {
@@ -3732,7 +3750,7 @@ function leerGym(dias) {
       musculos: limpiarMusculos(f[4])
     }))
     .filter(s => esFechaValida(s.fecha) && s.fecha >= limite)
-    .sort((a, b) => a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0);
+    .sort(porFechaReciente);
 }
 
 function apuntarGym(datos) {
@@ -3748,10 +3766,14 @@ function apuntarGym(datos) {
   });
 }
 
+function apuntarSesion(hoja, fila) {
+  hoja.appendRow(fila);
+  hoja.getRange(hoja.getLastRow(), 2).setNumberFormat("yyyy-mm-dd");
+}
+
 function guardarSesionGym(hoja, fecha, rutina, minutos, musculos) {
   const sesion = { id: nuevoId(), fecha: fecha, rutina: rutina, minutos: minutos, musculos: musculos };
-  hoja.appendRow([sesion.id, fecha, rutina, minutos, musculos]);
-  hoja.getRange(hoja.getLastRow(), 2).setNumberFormat("yyyy-mm-dd");
+  apuntarSesion(hoja, [sesion.id, fecha, rutina, minutos, musculos]);
   return sesion;
 }
 
@@ -3834,7 +3856,7 @@ function extraerGymConIA(texto) {
   if (!resultado) return null;
   const series = {};
   let total = 0;
-  (Array.isArray(resultado.ejercicios) ? resultado.ejercicios : []).forEach(ej => {
+  listaDe(resultado.ejercicios).forEach(ej => {
     const grupo = normalizarTexto(ej && ej.grupo).trim();
     const n = Math.max(0, Math.min(MAX_SERIES_EJERCICIO, Math.round(parseFloat(ej && ej.series) || 0)));
     if (GRUPOS_MUSCULARES.indexOf(grupo) < 0 || !n) return;
@@ -3887,10 +3909,14 @@ function apuntarGymTexto(datos) {
   });
 }
 
-function eliminarGym(datos) {
+function eliminarSesion(datos, hoja, marca) {
   const id = String(datos.id || "").trim();
   if (!id) return { ok: false, error: "Falta la sesión" };
-  return conBloqueo(() => borrarFila(hojaLibro(HOJA_GYM), 1, id) ? { ok: true, gym_eliminado: true, id: id } : { ok: false, error: "No existe la sesión" });
+  return conBloqueo(() => borrarFila(hoja(), 1, id) ? { ok: true, [marca]: true, id: id } : { ok: false, error: "No existe la sesión" });
+}
+
+function eliminarGym(datos) {
+  return eliminarSesion(datos, () => hojaLibro(HOJA_GYM), "gym_eliminado");
 }
 
 function leerHabitos(desde) {
@@ -3939,7 +3965,7 @@ function planEditarHabitos(pedidos, cabecera, perfil) {
   const lista = [];
   const altas = [];
   for (let i = 0; i < pedidos.length; i++) {
-    const p = esObjetoPlano(pedidos[i]) ? pedidos[i] : {};
+    const p = objetoDe(pedidos[i]);
     const nombre = typeof p.nombre === "string" ? p.nombre.replace(/\s+/g, " ").trim() : "";
     const antes = typeof p.antes === "string" ? p.antes.trim() : "";
     const error = errorHabito(nombre);
@@ -4080,7 +4106,7 @@ function leerSalud(dias) {
       despertar: formatearHoraCelda(f[4])
     }))
     .filter(d => esFechaValida(d.fecha) && d.fecha >= limite)
-    .sort((a, b) => a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0);
+    .sort(porFechaReciente);
 }
 
 function filaSalud(hoja, fecha) {
@@ -4303,7 +4329,7 @@ function hojaTratamientos() {
 function filasTratamientos() {
   if (LECTURA && LECTURA[HOJA_TRATAMIENTOS] === null) {
     delete LECTURA[HOJA_TRATAMIENTOS];
-    olvidarInfoLibro();
+    olvidarCache(CLAVE_CACHE_LIBRO);
   }
   return filasConDatos(valoresHoja(HOJA_TRATAMIENTOS));
 }
@@ -4325,7 +4351,7 @@ function leerTratamientos() {
     color: t.color,
     fases: t.fases,
     bloqueo: t.bloqueo,
-    sesiones: (sesiones[t.id] || []).sort((a, b) => a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0)
+    sesiones: (sesiones[t.id] || []).sort(porFechaReciente)
   }));
 }
 
@@ -4341,16 +4367,13 @@ function apuntarTratamiento(datos) {
     const repetida = leerFilas(hoja).filter(f => String(f[2]) === id && formatearFechaCelda(f[1]) === fecha)[0];
     if (repetida) return { ok: true, tratamiento_apuntado: true, tratamiento: id, repetida: true, sesion: { id: String(repetida[0]), fecha: fecha } };
     const sesion = { id: nuevoId(), fecha: fecha };
-    hoja.appendRow([sesion.id, fecha, id]);
-    hoja.getRange(hoja.getLastRow(), 2).setNumberFormat("yyyy-mm-dd");
+    apuntarSesion(hoja, [sesion.id, fecha, id]);
     return { ok: true, tratamiento_apuntado: true, tratamiento: id, repetida: false, sesion: sesion };
   });
 }
 
 function eliminarTratamiento(datos) {
-  const id = String(datos.id || "").trim();
-  if (!id) return { ok: false, error: "Falta la sesión" };
-  return conBloqueo(() => borrarFila(hojaTratamientos(), 1, id) ? { ok: true, tratamiento_eliminado: true, id: id } : { ok: false, error: "No existe la sesión" });
+  return eliminarSesion(datos, hojaTratamientos, "tratamiento_eliminado");
 }
 
 function hojaRegla() {
@@ -4399,10 +4422,10 @@ function diaReglaVacio(dia) {
 }
 
 function limpiarAjustesRegla(valor) {
-  const o = esObjetoPlano(valor) ? valor : {};
+  const o = objetoDe(valor);
   const vistas = Object.create(null);
   const propias = [];
-  (Array.isArray(o.propias) ? o.propias : []).forEach(p => {
+  listaDe(o.propias).forEach(p => {
     if (!esObjetoPlano(p) || propias.length >= MAX_PROPIAS_REGLA) return;
     const id = String(p.id || "");
     const nombre = textoPerfil(p.nombre, 30);
@@ -4411,7 +4434,7 @@ function limpiarAjustesRegla(valor) {
     propias.push({ id: id, nombre: nombre, retirada: p.retirada === true });
   });
   const pausas = [];
-  (Array.isArray(o.pausas) ? o.pausas : []).forEach(p => {
+  listaDe(o.pausas).forEach(p => {
     if (!esObjetoPlano(p) || PAUSAS_REGLA.indexOf(p.tipo) < 0 || !esDiaValido(p.desde)) return;
     const hasta = esDiaValido(p.hasta) && p.hasta >= p.desde ? p.hasta : "";
     pausas.push({ tipo: p.tipo, desde: p.desde, hasta: hasta });
@@ -4424,7 +4447,7 @@ function limpiarAjustesRegla(valor) {
     objetivo: OBJETIVOS_REGLA.indexOf(o.objetivo) >= 0 ? o.objetivo : "",
     objetivo_desde: OBJETIVOS_REGLA.indexOf(o.objetivo) >= 0 && esDiaValido(o.objetivo_desde) ? o.objetivo_desde : "",
     correo: AVISOS_REGLA.filter(k => Array.isArray(o.correo) && o.correo.indexOf(k) >= 0),
-    programa: (Array.isArray(o.programa) ? o.programa : []).filter((f, i, l) => esDiaValido(f) && l.indexOf(f) === i).sort().slice(0, MAX_AVISOS_REGLA),
+    programa: listaDe(o.programa).filter((f, i, l) => esDiaValido(f) && l.indexOf(f) === i).sort().slice(0, MAX_AVISOS_REGLA),
     fertilidad: o.fertilidad !== false,
     consejos: o.consejos !== false,
     panel: o.panel === true,
@@ -4488,7 +4511,7 @@ function cambiarRegla(cambio) {
 }
 
 function guardarRegla(datos) {
-  const lista = Array.isArray(datos.dias) ? datos.dias : [];
+  const lista = listaDe(datos.dias);
   if (!lista.length) return { ok: false, error: "No hay ningún día que guardar" };
   if (lista.length > MAX_DIAS_REGLA) return { ok: false, error: "Son demasiados días de una vez" };
   const hoy = hoyMadrid();
@@ -4521,7 +4544,7 @@ function ajustarActivadorRegla(encendido) {
   const propios = ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === ACTIVADORES.regla);
   propios.slice(encendido ? 1 : 0).forEach(t => ScriptApp.deleteTrigger(t));
   if (encendido && !propios.length) crearActivador("regla");
-  olvidarActivadores();
+  olvidarCache(CLAVE_CACHE_ACTIVADORES);
 }
 
 function enviarAvisoRegla() {
@@ -4564,7 +4587,7 @@ function borrarRegla(datos) {
     const libro = SpreadsheetApp.getActiveSpreadsheet();
     const hoja = libro.getSheetByName(HOJA_REGLA);
     if (hoja) libro.deleteSheet(hoja);
-    olvidarInfoLibro();
+    olvidarCache(CLAVE_CACHE_LIBRO);
     ajustarActivadorRegla(false);
     borrarPropiedad(CLAVE_AVISO_REGLA);
     borrarPareja();
@@ -4596,15 +4619,15 @@ function borrarPareja() {
 }
 
 function limpiarOpcionesPareja(valor) {
-  const o = esObjetoPlano(valor) ? valor : {};
+  const o = objetoDe(valor);
   const salida = {};
   Object.keys(OPCIONES_PAREJA).forEach(k => { salida[k] = o[k] === true; });
   return salida;
 }
 
 function limpiarResumenPareja(valor, opciones) {
-  const o = esObjetoPlano(valor) ? valor : {};
-  const lista = v => (Array.isArray(v) ? v : []).filter(esObjetoPlano);
+  const o = objetoDe(valor);
+  const lista = v => listaDe(v).filter(esObjetoPlano);
   const conFechas = (x, claves) => {
     if (claves.some(k => !esDiaValido(x[k]))) return null;
     const salida = {};
@@ -4923,9 +4946,8 @@ function reconocerBanco(app, titulo) {
   const crudo = textoSeguro(app, 40);
   const texto = String(app || "").trim() ? String(app) : String(titulo || "");
   if (crudo && propios.some(p => palabraEn(texto, p))) return crudo;
-  const normal = normalizarTexto(texto).trim();
-  const alias = (perfil.bancos.alias || []).filter(a => a.textos.some(x => normal === x || palabraEn(texto, x)))[0];
-  if (alias) return alias.banco;
+  const alias = bancoPorAlias(perfil, texto);
+  if (alias) return alias;
   const conocido = bancoConocido(texto);
   if (conocido) return propioDeConocido(conocido, propios);
   return crudo || "Desconocido";
@@ -5222,7 +5244,7 @@ function refrescarCachesLectura() {
     if (activos.trabajo) intentar("el calendario de trabajo", leerTrabajoCache);
     if (activos.planes) intentar("el calendario de planes", leerPlanesCache);
     intentar("la lista de hojas", () => {
-      olvidarInfoLibro();
+      olvidarCache(CLAVE_CACHE_LIBRO);
       infoLibro(SpreadsheetApp.getActiveSpreadsheet());
     });
   } finally {
@@ -5237,6 +5259,82 @@ function clasificarCorreos() {
   } finally {
     guardarPerfilPendiente();
   }
+}
+
+function clasificarFilasNuevas(nuevas) {
+  if (!nuevas.length) return "";
+  let errorIA = "";
+  const promo = {};
+  ["category:promotions", "category:social"].forEach(c => {
+    try {
+      GmailApp.search(BUSQUEDA_CORREOS + " " + c, 0, MAX_CORREOS).forEach(h => { promo[h.getId()] = true; });
+    } catch (err) {}
+  });
+  const contexto = contextoIACorreos();
+  for (let i = 0; i < nuevas.length; i += LOTE_CORREOS_IA) {
+    const lote = nuevas.slice(i, i + LOTE_CORREOS_IA);
+    const resultado = errorIA ? null : clasificarCorreosConIA(lote, promo, contexto);
+    if (!resultado) errorIA = errorIA || "La IA no respondió; se reintentará en la próxima pasada";
+    lote.forEach((fila, j) => {
+      const r = resultado && resultado[j];
+      if (r) {
+        fila[7] = r.categoria;
+        fila[8] = r.prioridad;
+        fila[9] = r.interes;
+        fila[10] = textoSeguro(r.resumen, MAX_RESUMEN_CORREO);
+        fila[11] = textoSeguro(r.tarea, 120);
+        fila[12] = r.tarea_fecha;
+        fila[14] = true;
+      } else {
+        fila[7] = promo[fila[0]] ? "Promociones" : "";
+        fila[8] = promo[fila[0]] ? 3 : 2;
+      }
+    });
+  }
+  return errorIA;
+}
+
+function guardarCorreosClasificados(hoja, filas, conocidos, corregidasGmail) {
+  const corregidos = {};
+  corregidasGmail.forEach(c => { corregidos[c.id] = true; });
+  const finales = [];
+  conBloqueo(() => {
+    const actuales = {};
+    leerFilas(hoja).forEach(f => { actuales[String(f[0])] = filaCorreoCompleta(f); });
+    filas.forEach(f => {
+      const actual = actuales[f[0]];
+      if (conocidos[f[0]] && !actual) return;
+      if (actual && String(actual[1]) === String(f[1]) && (esVerdadero(actual[14]) || actual[13])) {
+        if (corregidos[f[0]]) {
+          actual[7] = f[7];
+          actual[8] = f[8];
+          actual[9] = f[9];
+        }
+        finales.push(actual);
+        return;
+      }
+      finales.push(f);
+    });
+    const previas2 = Math.max(0, hoja.getLastRow() - 1);
+    reescribir(hoja, previas2, finales, COLUMNAS_CORREOS.length);
+    corregidasGmail.forEach(c => apuntarAprendizajeCorreo(c.correo, "categoria", c.antes, c.ahora));
+  });
+  return finales;
+}
+
+function etiquetarCorreos(filas, porId, etiquetasPuestas, mapaEtiquetas) {
+  const archivar = archivarPromos();
+  filas.forEach(f => {
+    const hilo = porId[f[0]];
+    const categoria = String(f[7]);
+    if (!hilo || !categoria) return;
+    try {
+      etiquetarHilo(hilo, categoria, mapaEtiquetas, etiquetasPuestas[f[0]]);
+      if (archivar && categoria === "Promociones") hilo.moveToArchive();
+    } catch (err) {
+      console.log("No se pudo etiquetar el correo:", mensajeError(err));
+    }
+  });
 }
 
 function clasificarCorreosNuevos() {
@@ -5296,75 +5394,10 @@ function clasificarCorreosNuevos() {
     filas.push(fila);
     nuevas.push(fila);
   });
-  let errorIA = "";
-  if (nuevas.length) {
-    const promo = {};
-    ["category:promotions", "category:social"].forEach(c => {
-      try {
-        GmailApp.search(BUSQUEDA_CORREOS + " " + c, 0, MAX_CORREOS).forEach(h => { promo[h.getId()] = true; });
-      } catch (err) {}
-    });
-    const contexto = contextoIACorreos();
-    for (let i = 0; i < nuevas.length; i += LOTE_CORREOS_IA) {
-      const lote = nuevas.slice(i, i + LOTE_CORREOS_IA);
-      const resultado = errorIA ? null : clasificarCorreosConIA(lote, promo, contexto);
-      if (!resultado) errorIA = errorIA || "La IA no respondió; se reintentará en la próxima pasada";
-      lote.forEach((fila, j) => {
-        const r = resultado && resultado[j];
-        if (r) {
-          fila[7] = r.categoria;
-          fila[8] = r.prioridad;
-          fila[9] = r.interes;
-          fila[10] = textoSeguro(r.resumen, MAX_RESUMEN_CORREO);
-          fila[11] = textoSeguro(r.tarea, 120);
-          fila[12] = r.tarea_fecha;
-          fila[14] = true;
-        } else {
-          fila[7] = promo[fila[0]] ? "Promociones" : "";
-          fila[8] = promo[fila[0]] ? 3 : 2;
-        }
-      });
-    }
-  }
-  const corregidos = {};
-  corregidasGmail.forEach(c => { corregidos[c.id] = true; });
-  const finales = [];
-  conBloqueo(() => {
-    const actuales = {};
-    leerFilas(hoja).forEach(f => { actuales[String(f[0])] = filaCorreoCompleta(f); });
-    filas.forEach(f => {
-      const actual = actuales[f[0]];
-      if (conocidos[f[0]] && !actual) return;
-      if (actual && String(actual[1]) === String(f[1]) && (esVerdadero(actual[14]) || actual[13])) {
-        if (corregidos[f[0]]) {
-          actual[7] = f[7];
-          actual[8] = f[8];
-          actual[9] = f[9];
-        }
-        finales.push(actual);
-        return;
-      }
-      finales.push(f);
-    });
-    const previas2 = Math.max(0, hoja.getLastRow() - 1);
-    reescribir(hoja, previas2, finales, COLUMNAS_CORREOS.length);
-    corregidasGmail.forEach(c => apuntarAprendizajeCorreo(c.correo, "categoria", c.antes, c.ahora));
-  });
-  CacheService.getScriptCache().remove(CLAVE_CACHE_NO_LEIDOS);
-  if (mapaEtiquetas) {
-    const archivar = archivarPromos();
-    finales.forEach(f => {
-      const hilo = porId[f[0]];
-      const categoria = String(f[7]);
-      if (!hilo || !categoria) return;
-      try {
-        etiquetarHilo(hilo, categoria, mapaEtiquetas, etiquetasPuestas[f[0]]);
-        if (archivar && categoria === "Promociones") hilo.moveToArchive();
-      } catch (err) {
-        console.log("No se pudo etiquetar el correo:", mensajeError(err));
-      }
-    });
-  }
+  const errorIA = clasificarFilasNuevas(nuevas);
+  const finales = guardarCorreosClasificados(hoja, filas, conocidos, corregidasGmail);
+  olvidarCache(CLAVE_CACHE_NO_LEIDOS);
+  if (mapaEtiquetas) etiquetarCorreos(finales, porId, etiquetasPuestas, mapaEtiquetas);
   guardarPropiedad(CLAVE_ESTADO_CORREO, JSON.stringify({
     actualizado: fechaMadrid(new Date(), "yyyy-MM-dd'T'HH:mm"),
     error: errorIA
@@ -5571,7 +5604,7 @@ function leerCorreo(datos) {
     const quedan = filas.filter(f => String(f[0]) !== "" && !quitar[String(f[0])]);
     if (quedan.length !== filas.filter(f => String(f[0]) !== "").length) reescribir(hoja, filas.length, quedan, COLUMNAS_CORREOS.length);
   });
-  CacheService.getScriptCache().remove(CLAVE_CACHE_NO_LEIDOS);
+  olvidarCache(CLAVE_CACHE_NO_LEIDOS);
   return { ok: true, leido: leidos.length === 1 ? leidos[0] : "", leidos: leidos };
 }
 
@@ -5665,7 +5698,7 @@ function guardarInteresesCorreo(datos) {
 }
 
 function listaTextos(valor, maximo, largo) {
-  return (Array.isArray(valor) ? valor : [])
+  return listaDe(valor)
     .map(v => textoLimpio(v, largo))
     .filter(Boolean)
     .slice(0, maximo);
@@ -5732,7 +5765,7 @@ function limpiarApunte(el, hoy) {
 }
 
 function listaAsignaturasApunte(valor) {
-  return (Array.isArray(valor) ? valor : []).map(a => {
+  return listaDe(valor).map(a => {
     const o = a && typeof a === "object" ? a : { nombre: a };
     return {
       nombre: textoLimpio(o.nombre, 80),
@@ -5787,7 +5820,7 @@ function idTratamientoPorNombre(valor, tratamientos) {
 function interpretarApunte(datos) {
   const frase = String(datos.frase == null ? "" : datos.frase).replace(/\r/g, "").trim().substring(0, MAX_TEXTO_APUNTE);
   if (!frase) return { ok: false, error: "Escribe qué quieres apuntar" };
-  const contexto = datos.contexto && typeof datos.contexto === "object" ? datos.contexto : {};
+  const contexto = objetoDe(datos.contexto);
   const habitos = listaTextos(contexto.habitos, 20, 40);
   const listas = listaTextos(contexto.listas, 20, 60);
   const rutinas = listaTextos(contexto.rutinas, 10, 60);
@@ -5852,7 +5885,7 @@ function interpretarApunte(datos) {
 function fechaRegistro(valor, hoy) {
   const fecha = String(valor == null ? "" : valor).trim().substring(0, 10);
   if (!esFechaValida(fecha) || fecha > hoy) return hoy;
-  const limite = fechaMadrid(new Date(new Date(hoy + "T12:00:00").getTime() - DIAS_MAX_REGISTRO * 86400000), "yyyy-MM-dd");
+  const limite = diaMadrid(new Date(new Date(hoy + "T12:00:00").getTime() - DIAS_MAX_REGISTRO * 86400000));
   return fecha < limite ? hoy : fecha;
 }
 
@@ -5917,7 +5950,7 @@ function guardarApunte(datos) {
   const hoy = hoyMadrid();
   const registro = fechaRegistro(datos.fecha_registro, hoy);
   const horaFiable = datos.fecha_registro === undefined || datos.fecha_registro === registro;
-  const lista = (Array.isArray(datos.elementos) ? datos.elementos : []).slice(0, MAX_APUNTES);
+  const lista = listaDe(datos.elementos).slice(0, MAX_APUNTES);
   if (!lista.length) return { ok: false, error: "No hay nada que apuntar" };
   const resultados = lista.map(bruto => {
     const el = limpiarApunte(bruto, registro);
@@ -5952,7 +5985,7 @@ function apuntarMovimientoRapido(el, hoy, registro) {
     const filas = hoja.getDataRange().getValues();
     const clave = construirClaveDuplicado(el.fecha, el.importe, concepto);
     for (let i = filas.length - 1; i >= 1; i--) {
-      if (construirClaveDuplicado(formatearFechaCelda(filas[i][0]), Math.abs(parseFloat(filas[i][3]) || 0), filas[i][4]) === clave) {
+      if (construirClaveDuplicado(formatearFechaCelda(filas[i][0]), importeCelda(filas[i][3]), filas[i][4]) === clave) {
         return { ok: false, tipo: el.tipo, error: "Ya estaba apuntado ese mismo día" };
       }
     }
@@ -6094,11 +6127,11 @@ function apuntarSuenoApunte(el) {
 }
 
 function deshacerApunte(datos) {
-  const refs = (Array.isArray(datos.refs) ? datos.refs : []).slice(0, MAX_APUNTES);
+  const refs = listaDe(datos.refs).slice(0, MAX_APUNTES);
   if (!refs.length) return { ok: false, error: "No hay nada que deshacer" };
   const resultados = refs.map(ref => {
     try {
-      return deshacerRefApunte(ref && typeof ref === "object" ? ref : {});
+      return deshacerRefApunte(objetoDe(ref));
     } catch (err) {
       return { ok: false, error: mensajeError(err) };
     }
