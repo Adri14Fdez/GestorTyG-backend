@@ -1,4 +1,4 @@
-const VERSION_BACKEND = 32;
+const VERSION_BACKEND = 33;
 const DESPLIEGUE = "manual";
 const CLAVE_TOKEN = "TOKEN_SECRETO";
 const CLAVE_TOKEN_AVISOS = "TOKEN_AVISOS";
@@ -4057,20 +4057,41 @@ function hoyMadrid() {
   return diaMadrid(new Date());
 }
 
-function analizarTextoGym(texto) {
-  const plano = normalizarTexto(texto);
-  const corte = plano.search(/\b(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)\s*,/);
-  const cabecera = corte > 0 ? texto.substring(0, corte) : texto.split("\n")[0];
-  const rutina = cabecera.replace(/\s+/g, " ").trim();
+function minutosSerieGym(serie) {
+  const n = re => { const m = serie.match(re); return m ? Number(m[1]) : 0; };
+  const reloj = serie.match(/(?:^|[^\d:])(?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?![\d:])/);
+  const min = reloj
+    ? Number(reloj[1] || 0) * 60 + Number(reloj[2]) + Number(reloj[3]) / 60
+    : n(/(\d+)\s*h(?:oras?)?(?![a-z])/i) * 60 + (n(/(\d+)\s*min/i) || n(/(\d+)\s*m\s+\d+\s*s/i)) + n(/(\d+)\s*s(?:eg[a-z]*)?(?![a-z])/i) / 60;
+  return Math.max(MINUTOS_POR_SERIE, min);
+}
+
+function analizarTextoGym(bruto) {
+  const texto = bruto.normalize("NFC");
+  const lineasDe = t => t.split("\n").map(l => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const corte = texto.search(/(?:lunes|martes|mi[ée]rcoles|jueves|viernes|s[áa]bado|domingo)\s*,/i);
+  const esSerie = l => /serie\s+\d+\s*:/i.test(l);
+  const lineas = lineasDe(texto);
+  const antes = corte > 0 ? lineasDe(texto.substring(0, corte)) : [];
+  const primera = corte < 0 && lineas.length > 1 && !esSerie(lineas[0]) && !esSerie(lineas[1]) ? lineas[0] : "";
+  const rutina = antes.length ? antes[antes.length - 1] : primera;
   let fecha = "";
-  const f = plano.match(/(\d{1,2})\s+de\s+([a-z]{3})[a-z]*\.?\s+(?:de\s+)?(\d{4})/);
-  if (f && MESES_TEXTO.indexOf(f[2]) >= 0) {
-    const iso = f[3] + "-" + ("0" + (MESES_TEXTO.indexOf(f[2]) + 1)).slice(-2) + "-" + ("0" + f[1]).slice(-2);
+  const f = texto.match(/(\d{1,2})\s+de\s+([a-z]{3})[a-z]*\.?\s+(?:de\s+)?(\d{4})/i);
+  const mes = f ? MESES_TEXTO.indexOf(f[2].toLowerCase()) : -1;
+  if (mes >= 0) {
+    const iso = f[3] + "-" + ("0" + (mes + 1)).slice(-2) + "-" + ("0" + f[1]).slice(-2);
     if (esFechaValida(iso)) fecha = iso;
   }
-  const trozos = plano.split(/serie\s+\d+\s*:/).slice(1);
-  const series = trozos.filter(t => !/^[^\n]*\[\s*(?:calentamiento|warm)/.test(t)).length;
-  return { rutina: rutina.length <= 60 ? rutina : "", fecha: fecha, series: series };
+  const series = texto.split(/serie\s+\d+\s*:/i).slice(1)
+    .map(t => t.split("\n")[0])
+    .filter(t => !/\[\s*(?:calentamiento|warm)/i.test(t));
+  const total = series.reduce((t, s) => t + minutosSerieGym(s), 0);
+  return {
+    rutina: rutina.substring(0, 60).trim(),
+    fecha: fecha,
+    series: series.length,
+    minutos: series.length ? Math.max(5, Math.round(total / 5) * 5) : 0
+  };
 }
 
 function extraerGymConIA(texto) {
@@ -4133,12 +4154,12 @@ function apuntarGymTexto(datos) {
   const pedida = String(datos.fecha || "").trim();
   let fecha = esFechaValida(pedida) ? pedida : (base.fecha || (ia && ia.fecha) || hoy);
   if (fecha > hoy) fecha = hoy;
-  const rutina = textoSeguro((ia && ia.rutina) || base.rutina || "Gym", 60);
-  const series = base.series || (ia ? ia.series : 0);
+  const rutina = textoSeguro(datos.rutina || base.rutina || (ia && ia.rutina) || "Gym", 60);
   const manual = Math.round(parseFloat(String(datos.minutos == null ? "" : datos.minutos).replace(",", ".")) || 0);
-  const estimados = series ? Math.max(5, Math.round(series * MINUTOS_POR_SERIE / 5) * 5) : MINUTOS_GYM_SIN_SERIES;
+  const estimados = base.minutos || (ia && ia.series ? Math.max(5, Math.round(ia.series * MINUTOS_POR_SERIE / 5) * 5) : MINUTOS_GYM_SIN_SERIES);
   const minutos = Math.min(MAX_MINUTOS_GYM, manual > 0 && manual <= MAX_MINUTOS_GYM ? manual : ((ia && ia.minutos) || estimados));
   const musculos = ia ? ia.musculos : "";
+  const sinMusculos = !ia && hayGemini() ? "Faltan los músculos porque Gemini no ha respondido: vuelve a pegar el texto más tarde y se añaden" : "";
   return conBloqueo(() => {
     const hoja = hojaGym();
     const clave = claveTexto(rutina);
@@ -4147,15 +4168,16 @@ function apuntarGymTexto(datos) {
       const f = filas[i];
       if (String(f[0]) === "" || formatearFechaCelda(f[1]) !== fecha || claveTexto(f[2]) !== clave) continue;
       let previos = limpiarMusculos(f[4]);
-      if (!previos && musculos) {
+      const completar = !previos && musculos !== "";
+      if (completar) {
         hoja.getRange(i + 2, 5).setValue(musculos);
         previos = musculos;
       }
       const existente = { id: String(f[0]), fecha: fecha, rutina: String(f[2] || "").trim(), minutos: Math.max(0, Math.round(parseFloat(f[3]) || 0)), musculos: previos };
-      return { ok: true, gym_apuntado: true, duplicado: true, ia: Boolean(ia), sesion: existente };
+      return { ok: true, gym_apuntado: true, duplicado: true, ia: Boolean(ia), aviso: completar ? "Se han añadido los músculos que faltaban" : previos ? "" : sinMusculos, sesion: existente };
     }
     const sesion = guardarSesionGym(hoja, fecha, rutina, minutos, musculos);
-    return { ok: true, gym_apuntado: true, duplicado: false, ia: Boolean(ia), sesion: sesion };
+    return { ok: true, gym_apuntado: true, duplicado: false, ia: Boolean(ia), aviso: musculos ? "" : sinMusculos, sesion: sesion };
   });
 }
 
@@ -6376,10 +6398,10 @@ function fechaHoraMadrid(fecha, hora) {
 
 function apuntarGymApunte(el) {
   const r = el.hevy
-    ? apuntarGymTexto({ texto: el.hevy, fecha: el.fecha, minutos: el.minutos || "" })
+    ? apuntarGymTexto({ texto: el.hevy, rutina: el.texto, fecha: el.fecha, minutos: el.minutos || "" })
     : apuntarGym({ fecha: el.fecha, rutina: el.texto || "Gym", minutos: el.minutos || MINUTOS_GYM_SIN_SERIES });
   if (!r.ok) return { ok: false, tipo: "gym", error: r.error };
-  return { ok: true, tipo: "gym", duplicado: r.duplicado === true, ref: r.duplicado ? null : { tipo: "gym", id: r.sesion.id }, dato: r.sesion };
+  return { ok: true, tipo: "gym", duplicado: r.duplicado === true, ref: r.duplicado ? null : { tipo: "gym", id: r.sesion.id }, dato: r.sesion, aviso: r.aviso || "" };
 }
 
 function apuntarTratamientoApunte(el) {
