@@ -1,4 +1,4 @@
-const VERSION_BACKEND = 27;
+const VERSION_BACKEND = 28;
 const DESPLIEGUE = "manual";
 const CLAVE_TOKEN = "TOKEN_SECRETO";
 const CLAVE_TOKEN_AVISOS = "TOKEN_AVISOS";
@@ -231,6 +231,7 @@ const CLAVE_CACHE_PERFIL = "perfil";
 const SEGUNDOS_CACHE_PERFIL = 21600;
 const MODULOS = ["gastos", "ahorro", "compartidos", "clases", "planes", "trabajo", "tareas", "correos", "gym", "habitos", "salud", "tratamientos", "regla"];
 const MODULOS_APAGADOS = ["regla"];
+const MODULOS_INICIALES = ["gastos", "tareas"];
 const DEPENDENCIAS_MODULOS = { ahorro: ["gastos"], compartidos: ["gastos"] };
 const NOMBRES_MODULOS = { gastos: "Gastos", ahorro: "Ahorro", compartidos: "Compartidos", clases: "Clases", planes: "Planes", trabajo: "Turnos de trabajo", tareas: "Tareas", correos: "Correos", gym: "Gym", habitos: "Hábitos", salud: "Sueño y pasos", tratamientos: "Tratamientos", regla: "Regla" };
 const IDIOMAS = ["es", "ca"];
@@ -1107,6 +1108,16 @@ function prepararHojas(activos) {
   return Object.keys(antes).filter(n => !antes[n] && !!libro.getSheetByName(n));
 }
 
+function modulosIniciales() {
+  const activos = {};
+  MODULOS.forEach(m => { activos[m] = MODULOS_INICIALES.indexOf(m) >= 0; });
+  return activos;
+}
+
+function perfilEditado(perfil) {
+  return JSON.stringify(limpiarPerfil(perfil)) !== JSON.stringify(limpiarPerfil(perfilDefecto()));
+}
+
 function inicializar(datos) {
   if (String(propiedadScript(CLAVE_TOKEN) || "").trim() && !tokenValido(datos && datos.token)) return { ok: false, error: ERROR_INICIALIZAR };
   return conBloqueo(() => {
@@ -1121,15 +1132,16 @@ function inicializar(datos) {
     if (config.perfil_pendiente) escribirConfig(config);
     recordarPerfil(config.perfil);
     const activos = modulosEfectivos(config.perfil);
-    const creadas = prepararHojas(activos);
+    const filas = valoresHoja(NOMBRE_HOJA) || [];
+    const configurado = filasConDatos(filas).length > 0 || (habiaConfig && perfilEditado(config.perfil));
+    const creadas = prepararHojas(configurado ? activos : modulosIniciales());
     const token = nuevo ? generarToken() : "";
     if (nuevo) propiedades.setProperty(CLAVE_TOKEN, token);
-    const filas = valoresHoja(NOMBRE_HOJA) || [];
     const respuesta = {
       ok: true,
       inicializado: true,
       nuevo: nuevo,
-      configurado: (habiaConfig && !!config.perfil.nombre) || filasConDatos(filas).length > 0,
+      configurado: configurado,
       hojas_creadas: creadas,
       perfil: config.perfil,
       modulos: activos,
