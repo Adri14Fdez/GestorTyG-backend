@@ -1,4 +1,4 @@
-const VERSION_BACKEND = 31;
+const VERSION_BACKEND = 32;
 const DESPLIEGUE = "manual";
 const CLAVE_TOKEN = "TOKEN_SECRETO";
 const CLAVE_TOKEN_AVISOS = "TOKEN_AVISOS";
@@ -4412,7 +4412,7 @@ function tokenGoogleHealth() {
     muteHttpExceptions: true
   });
   const datos = JSON.parse(respuesta.getContentText() || "{}");
-  if (respuesta.getResponseCode() !== 200 || !datos.access_token) throw new Error("No se pudo renovar el token de Google Health: " + respuesta.getContentText().substring(0, 300));
+  if (respuesta.getResponseCode() !== 200 || !datos.access_token) throw new Error("No se pudo renovar el token de Google Health: " + motivoHttp(respuesta));
   cache.put(CLAVE_CACHE_TOKEN_SALUD, datos.access_token, Math.max(60, Math.min(3000, (datos.expires_in || 3600) - 300)));
   return datos.access_token;
 }
@@ -4425,6 +4425,15 @@ function sincronizarPasos() {
   } finally {
     guardarPerfilPendiente();
   }
+}
+
+function motivoHttp(respuesta) {
+  let motivo = "";
+  try {
+    const error = JSON.parse(respuesta.getContentText()).error;
+    motivo = String(esObjetoPlano(error) ? error.status : error);
+  } catch (err) {}
+  return "HTTP " + respuesta.getResponseCode() + (/^[A-Za-z_]{1,40}$/.test(motivo) && motivo !== "undefined" ? " " + motivo : "");
 }
 
 function descargarPasos() {
@@ -4440,7 +4449,7 @@ function descargarPasos() {
   });
   const codigo = respuesta.getResponseCode();
   if (codigo !== 200) {
-    console.log("Google Health respondió " + codigo + ": " + respuesta.getContentText().substring(0, 500));
+    console.log("Google Health respondió con un error:", motivoHttp(respuesta));
     return { ok: false, codigo: codigo };
   }
   const puntos = (JSON.parse(respuesta.getContentText()).rollupDataPoints || [])
@@ -5708,7 +5717,7 @@ function llamarGeminiJSON(instrucciones, texto, esquema, tokens) {
       })
     });
     if (respuesta.getResponseCode() !== 200) {
-      console.log("Gemini no disponible:", respuesta.getResponseCode(), textoSeguro(respuesta.getContentText(), 300));
+      console.log("Gemini no disponible:", motivoHttp(respuesta));
       return null;
     }
     const json = JSON.parse(respuesta.getContentText());
@@ -5948,18 +5957,17 @@ function tareaCorreo(datos) {
 }
 
 function guardarInteresesCorreo(datos) {
-  const propiedades = PropertiesService.getScriptProperties();
-  const respuesta = { ok: true };
-  if (datos.intereses !== undefined) {
-    const texto = String(datos.intereses == null ? "" : datos.intereses).replace(/\r/g, "").replace(/[ \t]+/g, " ").trim().substring(0, MAX_INTERESES_CORREO);
-    propiedades.setProperty(CLAVE_INTERESES_CORREO, texto);
-  }
-  if (datos.archivar_promos !== undefined) {
-    propiedades.setProperty(CLAVE_ARCHIVAR_PROMOS, datos.archivar_promos === true || datos.archivar_promos === "true" ? "true" : "false");
-  }
-  respuesta.intereses = propiedades.getProperty(CLAVE_INTERESES_CORREO) || "";
-  respuesta.archivar_promos = archivarPromos();
-  return respuesta;
+  return conBloqueo(() => {
+    const propiedades = PropertiesService.getScriptProperties();
+    if (datos.intereses !== undefined) {
+      const texto = String(datos.intereses == null ? "" : datos.intereses).replace(/\r/g, "").replace(/[ \t]+/g, " ").trim().substring(0, MAX_INTERESES_CORREO);
+      propiedades.setProperty(CLAVE_INTERESES_CORREO, texto);
+    }
+    if (datos.archivar_promos !== undefined) {
+      propiedades.setProperty(CLAVE_ARCHIVAR_PROMOS, datos.archivar_promos === true || datos.archivar_promos === "true" ? "true" : "false");
+    }
+    return { ok: true, intereses: propiedades.getProperty(CLAVE_INTERESES_CORREO) || "", archivar_promos: archivarPromos() };
+  });
 }
 
 function listaTextos(valor, maximo, largo) {
