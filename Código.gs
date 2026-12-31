@@ -1,4 +1,4 @@
-const VERSION_BACKEND = 29;
+const VERSION_BACKEND = 30;
 const DESPLIEGUE = "manual";
 const CLAVE_TOKEN = "TOKEN_SECRETO";
 const CLAVE_TOKEN_AVISOS = "TOKEN_AVISOS";
@@ -255,7 +255,7 @@ const CLAVE_CACHE_TRABAJO = "trabajo";
 const SEGUNDOS_CACHE_TRABAJO = 1800;
 const CALENDARIO_PLANES = "Principal";
 const DIAS_PLANES = 63;
-const CLAVE_CACHE_PLANES = "planes";
+const CLAVE_CACHE_PLANES = "planes_v2";
 const SEGUNDOS_CACHE_PLANES = 1800;
 const HORAS_PLAN_DEFECTO = 2;
 const HOJA_CORREOS = "Correos";
@@ -296,7 +296,7 @@ const CLAVE_VERSION_TAREAS = "tareas_version";
 const SEGUNDOS_CACHE_TAREAS = 180;
 const SEGUNDOS_VERSION_TAREAS = 21600;
 const URL_TASKS = "https://tasks.googleapis.com/tasks/v1/";
-const URL_EVENTO = "https://calendar.google.com/calendar/event?eid=";
+const URL_EVENTO = "https://calendar.google.com/calendar/r/eventedit/";
 const CLAVE_CACHE_LIBRO = "libro_info";
 const SEGUNDOS_CACHE_LIBRO = 3600;
 const ZONA = "Europe/Madrid";
@@ -4557,7 +4557,8 @@ function enlaceEvento(ev, calendarioId) {
   } catch (err) {
     return "";
   }
-  return URL_EVENTO + Utilities.base64Encode(id.replace(/@google\.com$/, "") + " " + calendarioId).replace(/=+$/, "");
+  const calendario = calendarioId.replace(/@gmail\.com$/, "@m").replace(/@group\.calendar\.google\.com$/, "@g");
+  return URL_EVENTO + Utilities.base64Encode(id.replace(/@google\.com$/, "") + " " + calendario).replace(/=+$/, "");
 }
 
 function leerEventosCalendario(calendario, nombre, dias, filtro, conEnlace) {
