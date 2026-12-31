@@ -1,4 +1,4 @@
-const VERSION_BACKEND = 26;
+const VERSION_BACKEND = 27;
 const DESPLIEGUE = "manual";
 const CLAVE_TOKEN = "TOKEN_SECRETO";
 const CLAVE_TOKEN_AVISOS = "TOKEN_AVISOS";
@@ -80,7 +80,7 @@ const MINUTOS_GYM_SIN_SERIES = 60;
 const MAX_TEXTO_GYM = 6000;
 const MAX_SERIES_EJERCICIO = 30;
 const MESES_TEXTO = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
-const TIPOS_APUNTE = ["gasto", "ingreso", "tarea", "plan", "gym", "laser", "tratamiento", "habito", "sueno"];
+const TIPOS_APUNTE = ["gasto", "ingreso", "traspaso", "tarea", "plan", "gym", "laser", "tratamiento", "habito", "sueno"];
 const MAX_APUNTES = 12;
 const MAX_TEXTO_APUNTE = 1500;
 const MAX_IMPORTE_APUNTE = 100000;
@@ -303,7 +303,7 @@ const MODULO_BLOQUE = { gastos: "gastos", compartidos: "gastos", devoluciones: "
 const MODULO_HOJA = { Gastos: "gastos", Compartidos: "gastos", Devoluciones: "gastos", Gym: "gym", Habitos: "habitos", Salud: "salud", Tratamientos: "tratamientos", Correos: "correos", Regla: "regla" };
 const MODULO_ACCION = { probar_aviso: "gastos", importar_lote: "gastos", editar_movimiento: "gastos", eliminar_movimiento: "gastos", compartir_gasto: "compartidos", asignar_bizum: "compartidos", reembolsar: "gastos", completar_tarea: "tareas", marcar_revisado: "gastos", confirmar_nomina: "gastos", historico_gastos: "gastos", apuntar_gym: "gym", apuntar_gym_texto: "gym", eliminar_gym: "gym", marcar_habito: "habitos", editar_habitos: "habitos", apuntar_sueno: "salud", apuntar_tratamiento: "tratamientos", eliminar_tratamiento: "tratamientos", leer_correo: "correos", corregir_correo: "correos", tarea_correo: "correos", guardar_intereses_correo: "correos", guardar_regla: "regla", ajustar_regla: "regla", leer_regla: "regla", contexto_regla: "regla", probar_aviso_regla: "regla", compartir_regla: "regla", cambiar_pareja: "regla" };
 const CAMPOS_SIN_GASTOS = ["gym_plan"];
-const MODULO_APUNTE = { gasto: "gastos", ingreso: "gastos", tarea: "tareas", plan: "planes", gym: "gym", laser: "tratamientos", tratamiento: "tratamientos", habito: "habitos", sueno: "salud" };
+const MODULO_APUNTE = { gasto: "gastos", ingreso: "gastos", traspaso: "gastos", tarea: "tareas", plan: "planes", gym: "gym", laser: "tratamientos", tratamiento: "tratamientos", habito: "habitos", sueno: "salud" };
 const MIN_CARACTERES_OMITIR = 200;
 const HOJA_REGISTRO = "Registro";
 const COLUMNAS_REGISTRO = ["fecha", "tipo", "app", "titulo", "importe", "resultado", "motivo"];
@@ -1354,6 +1354,16 @@ function procesarImportacionLote(movimientos) {
   if (movimientos.length > MAX_LOTE) {
     return { ok: false, error: `Máximo ${MAX_LOTE} movimientos por lote` };
   }
+  const repartos = [];
+  for (let i = 0; i < movimientos.length; i++) {
+    const mov = movimientos[i];
+    if (!mov || !listaDe(mov.partes).length) continue;
+    if (!moduloEncendido(null, "compartidos")) return apagado("compartidos");
+    const reparto = limpiarPartes(mov.partes);
+    if (reparto.error) return { ok: false, error: reparto.error };
+    if (reparto.total > redondear(mov.importe) + 0.005) return { ok: false, error: "Las partes suman más que el gasto" };
+    repartos[i] = reparto.filas;
+  }
 
   return conBloqueo(() => {
     const hoja = hojaLibro(NOMBRE_HOJA);
@@ -1370,9 +1380,12 @@ function procesarImportacionLote(movimientos) {
 
     const nuevasFilas = [];
     const nuevosApartados = [];
+    const nuevasPartes = [];
+    const ids = [];
+    const distintos = [];
     let omitidos = 0;
 
-    movimientos.forEach(mov => {
+    movimientos.forEach((mov, i) => {
       const fecha = String((mov && mov.fecha) || "").trim().substring(0, 10);
       const importeNum = redondear(mov && mov.importe);
       if (!FORMATO_DIA.test(fecha) || !isFinite(importeNum) || importeNum === 0) {
@@ -1384,7 +1397,7 @@ function procesarImportacionLote(movimientos) {
       const clave = construirClaveDuplicado(fecha, importeNum, concepto);
       const iguales = clavesExistentes.get(clave) || 0;
       const permitidas = Math.max(1, Math.min(parseInt(mov.cuadre, 10) || 1, MAX_REPETIDOS_CUADRE));
-      if (iguales >= permitidas) {
+      if (iguales >= permitidas && mov.repetir !== true) {
         omitidos++;
         return;
       }
@@ -1398,8 +1411,12 @@ function procesarImportacionLote(movimientos) {
       const categoria = mov.categoria === "Otros" && deducida === "Ingreso" ? "Otros" : deducida;
       const origen = textoSeguro(mov.origen, 20) || "Excel";
       const apartado = !esGastoCategoria(categoria) ? "" : mov.apartado !== undefined ? apartadoValido(mov.apartado) : (apartadosPrevios[claveComercio(concepto)] || "");
-      nuevasFilas.push([fecha, hora, banco, importeNum, concepto, categoria, origen, nuevoId()]);
+      const id = nuevoId();
+      nuevasFilas.push([fecha, hora, banco, importeNum, concepto, categoria, origen, id]);
       nuevosApartados.push([apartado]);
+      ids.push(id);
+      if (mov.repetir === true) distintos.push(...idsIguales(mov.iguales), id);
+      if (repartos[i] && esGastoCategoria(categoria)) repartos[i].forEach(f => nuevasPartes.push([id].concat(f)));
     });
 
     if (nuevasFilas.length > 0) {
@@ -1410,8 +1427,14 @@ function procesarImportacionLote(movimientos) {
         asegurarCabecera(hoja, COL_APARTADO);
       }
     }
+    if (nuevasPartes.length) {
+      const compartidos = hojaCompartidos();
+      const filas = leerFilas(compartidos);
+      reescribir(compartidos, filas.length, filas.concat(nuevasPartes), 3);
+    }
+    ponerRevisados(hoja, distintos, true);
 
-    return { ok: true, importados: nuevasFilas.length, omitidos: omitidos };
+    return { ok: true, importados: nuevasFilas.length, omitidos: omitidos, ids: ids };
   });
 }
 
@@ -1473,31 +1496,38 @@ function modificarMovimiento(datos) {
   });
 }
 
-function compartirGasto(datos) {
-  const idGasto = String(datos.id_gasto || "").trim();
-  const partes = listaDe(datos.partes);
-  if (!idGasto) return { ok: false, error: "Falta el gasto" };
-
-  const limpias = [];
+function limpiarPartes(lista) {
+  const partes = listaDe(lista);
+  const filas = [];
   const nombres = {};
   for (let i = 0; i < partes.length; i++) {
     const p = partes[i] || {};
     const persona = textoSeguro(p.persona, 40);
     const importe = redondear(p.importe);
     const clave = normalizarTexto(persona);
-    if (!persona) return { ok: false, error: "Hay una persona sin nombre" };
-    if (!isFinite(importe) || importe === 0) return { ok: false, error: `Importe no válido para ${persona}` };
-    if (nombres[clave]) return { ok: false, error: `${persona} está repetido` };
+    if (!persona) return { error: "Hay una persona sin nombre" };
+    if (!isFinite(importe) || importe === 0) return { error: `Importe no válido para ${persona}` };
+    if (nombres[clave]) return { error: `${persona} está repetido` };
     nombres[clave] = importe;
-    limpias.push([idGasto, persona, importe]);
+    filas.push([persona, importe]);
   }
+  return { filas: filas, nombres: nombres, total: filas.reduce((t, f) => t + f[1], 0) };
+}
+
+function compartirGasto(datos) {
+  const idGasto = String(datos.id_gasto || "").trim();
+  if (!idGasto) return { ok: false, error: "Falta el gasto" };
+  const reparto = limpiarPartes(datos.partes);
+  if (reparto.error) return { ok: false, error: reparto.error };
+  const nombres = reparto.nombres;
+  const limpias = reparto.filas.map(f => [idGasto].concat(f));
 
   return conBloqueo(() => {
     const movimientos = leerMovimientosPorId();
     const gasto = movimientos[idGasto];
     if (!gasto) return { ok: false, error: "El gasto ya no existe. Recarga el panel." };
     if (!esGastoCategoria(gasto.categoria)) return { ok: false, error: "Solo se pueden compartir gastos" };
-    const total = limpias.reduce((t, f) => t + f[2], 0);
+    const total = reparto.total;
     if (total > gasto.importe + 0.005) return { ok: false, error: "Las partes suman más que el gasto" };
 
     const devoluciones = leerFilas(hojaDevoluciones());
@@ -1680,35 +1710,39 @@ function reembolsar(datos) {
 }
 
 function marcarRevisado(datos) {
-  const lista = Array.isArray(datos.ids) ? datos.ids : [datos.id];
-  const buscados = {};
-  lista.forEach(id => {
-    const limpio = String(id || "").trim();
-    if (limpio) buscados[limpio] = true;
-  });
-  if (!Object.keys(buscados).length) return { ok: false, error: "Falta el movimiento" };
-  const valor = datos.revisado === false ? "" : true;
+  const buscados = (Array.isArray(datos.ids) ? datos.ids : [datos.id]).map(id => String(id || "").trim()).filter(Boolean);
+  if (!buscados.length) return { ok: false, error: "Falta el movimiento" };
 
   return conBloqueo(() => {
     const hoja = hojaLibro(NOMBRE_HOJA);
     asegurarIds(hoja);
-    const ultima = hoja.getLastRow();
-    if (ultima < 2) return { ok: true, revisados: 0 };
-    const ids = hoja.getRange(2, COL_ID, ultima - 1, 1).getValues();
-    const rango = hoja.getRange(2, COL_REVISADO, ultima - 1, 1);
-    const marcas = rango.getValues();
-    let cambiados = 0;
-    for (let i = 0; i < ids.length; i++) {
-      if (!buscados[String(ids[i][0])]) continue;
-      marcas[i][0] = valor;
-      cambiados++;
-    }
-    if (cambiados) {
-      rango.setValues(marcas);
-      asegurarCabecera(hoja, COL_REVISADO);
-    }
-    return { ok: true, revisados: cambiados };
+    return { ok: true, revisados: ponerRevisados(hoja, buscados, datos.revisado === false ? "" : true) };
   });
+}
+
+function idsIguales(lista) {
+  return listaDe(lista).map(id => String(id || "").trim()).filter(esIdMovimiento).slice(0, MAX_REPETIDOS_CUADRE);
+}
+
+function ponerRevisados(hoja, lista, valor) {
+  const ultima = hoja.getLastRow();
+  if (!lista.length || ultima < 2) return 0;
+  const buscados = {};
+  lista.forEach(id => { buscados[id] = true; });
+  const ids = hoja.getRange(2, COL_ID, ultima - 1, 1).getValues();
+  const rango = hoja.getRange(2, COL_REVISADO, ultima - 1, 1);
+  const marcas = rango.getValues();
+  let cambiados = 0;
+  for (let i = 0; i < ids.length; i++) {
+    if (!buscados[String(ids[i][0])]) continue;
+    marcas[i][0] = valor;
+    cambiados++;
+  }
+  if (cambiados) {
+    rango.setValues(marcas);
+    asegurarCabecera(hoja, COL_REVISADO);
+  }
+  return cambiados;
 }
 
 function asegurarCabecera(hoja, columna) {
@@ -4958,7 +4992,7 @@ function clasificarMovimiento(texto) {
 }
 
 function nuevoId() {
-  return Utilities.getUuid().replace(/-/g, "").substring(0, 12);
+  return "g" + Utilities.getUuid().replace(/-/g, "").substring(0, 11);
 }
 
 function limpiarVarMacro(valor) {
@@ -5861,14 +5895,20 @@ function limpiarApunte(el, hoy) {
     limpio.lugar = textoLimpio(el.lugar, 120);
   }
   if (hevy && limpio.fecha > hoy) limpio.fecha = hoy;
-  if (tipo === "gasto" || tipo === "ingreso") {
+  if (tipo === "gasto" || tipo === "ingreso" || tipo === "traspaso") {
     const importe = Math.round(Math.abs(parseFloat(String(el.importe == null ? "" : el.importe).replace(",", "."))) * 100) / 100;
     limpio.importe = isFinite(importe) && importe > 0 && importe <= MAX_IMPORTE_APUNTE ? importe : 0;
     const categoria = String(el.categoria || "").trim();
-    limpio.categoria = tipo === "ingreso" ? "Ingreso" : (categoriasGasto().some(c => c.nombre === categoria) ? categoria : "");
+    limpio.categoria = tipo === "ingreso" ? "Ingreso" : tipo === "traspaso" ? "Traspaso" : (categoriasGasto().some(c => c.nombre === categoria) ? categoria : "");
     limpio.banco = coincidenciaExacta(el.banco, bancosApunte());
     const horaRegistro = normalizarHora(el.hora_registro);
     limpio.hora_registro = esHoraValida(horaRegistro) ? horaRegistro : "";
+    limpio.repetir = el.repetir === true;
+    limpio.iguales = idsIguales(el.iguales);
+  }
+  if (tipo === "traspaso") {
+    limpio.desde = coincidenciaExacta(el.desde, bancosApunte());
+    limpio.hacia = coincidenciaExacta(el.hacia, bancosApunte());
   }
   if (tipo === "tarea") {
     limpio.lista = textoLimpio(el.lista, 60);
@@ -5911,7 +5951,7 @@ function asignaturaApunte(valor, asignaturas) {
   return porSigla ? porSigla.nombre : "";
 }
 
-function instruccionesApunte(hoy, habitos, listas, rutinas, asignaturas, tratamientos) {
+function instruccionesApunte(hoy, habitos, listas, rutinas, asignaturas, tratamientos, traspasos) {
   const nombres = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
   const dias = [];
   for (let i = -2; i <= 8; i++) {
@@ -5920,11 +5960,13 @@ function instruccionesApunte(hoy, habitos, listas, rutinas, asignaturas, tratami
     dias.push(nombres[new Date(f + "T12:00:00Z").getUTCDay()] + " " + f + etiqueta);
   }
   const categorias = categoriasGasto().map(c => c.nombre);
+  const misBancos = perfilActual().bancos;
   return "Repartes lo que " + presentacionUsuario() + " apunta en su gestor personal escribiendo rápido en español (a veces en catalán o con faltas). " +
     "Calendario: " + dias.join(", ") + ". Un día de la semana sin más («el viernes») es el próximo que llega, nunca uno pasado.\n" +
     "Separa el texto en elementos, uno por cada cosa distinta, y da a cada uno su tipo:\n" +
     "- gasto: dinero que ha pagado o gastado. texto = concepto corto con el comercio o lo comprado y mayúscula inicial (por ejemplo «Cena», «Mercadona», «Billete de tren»). importe en euros como número (en España la coma es decimal: «14,50» es 14.5). categoria: la que mejor encaje de " + categorias.join(", ") + ". banco solo si lo dice: " + bancosApunte().join(", ") + " (pagar «en efectivo» o «en metálico» es Efectivo).\n" +
     "- ingreso: dinero que ha recibido (bizum que le mandan, le devuelven, cobra, nómina). texto = concepto («Bizum de Marc», «Nómina»). importe como en gasto.\n" +
+    (traspasos ? "- traspaso: dinero que mueve entre sus propias cuentas («20 a Trade Republic», «pasar 50 al ahorro», «sacar 40 del cajero»), nunca lo que paga o recibe de otra persona. desde y hacia = una de estas, escritas igual: " + bancosApunte().join(", ") + ". " + (misBancos.principal ? "Su cuenta de diario es " + misBancos.principal + ". " : "") + (misBancos.ahorro ? "«El ahorro» es " + misBancos.ahorro + ". " : "") + "Deja vacía la que no diga. importe como en gasto. texto = el motivo si lo dice; si no, vacío.\n" : "") +
     "- tarea: algo que tiene que hacer o no olvidar. texto en infinitivo, conciso y con mayúscula inicial, sin la fecha («Entregar práctica de Redes»). fecha = fecha límite si la indica; si no, vacía. lista solo si nombra o encaja claramente con una de sus listas: " + (listas.length ? listas.join(", ") : "ninguna") + ". " +
     (asignaturas.length
       ? "Sus asignaturas de este curso son: " + asignaturas.map(a => a.nombre + (a.sigla || a.otros.length ? " (" + [a.sigla].concat(a.otros).filter(Boolean).join("; ") + ")" : "")).join(", ") + ". Si la tarea es de una de ellas (la nombra entera, por su sigla, abreviada o con faltas: «estructura», «EC», «bases de datos», «estadistica», «P3»), asignatura = su nombre exacto de esa lista y texto = solo lo que tiene que hacer, sin la asignatura ni palabras como «de la asignatura» («hacer nivel alto de la asignatura estructura de los computadores» → asignatura «Estructura de los Computadores», texto «Hacer nivel alto»). Si no es de ninguna, asignatura vacía.\n"
@@ -5934,7 +5976,7 @@ function instruccionesApunte(hoy, habitos, listas, rutinas, asignaturas, tratami
     (tratamientos.length ? "- tratamiento: sesión hecha de uno de sus tratamientos. tratamiento = uno de estos, escrito igual: " + tratamientos.map(t => t.nombre + (t.zona ? " (zona: " + t.zona + ")" : "")).join(", ") + ". Pon solo el nombre, sin la zona. texto = el mismo nombre.\n" : "") +
     "- habito: hábito diario cumplido. habito = uno de estos, escrito igual: " + (habitos.length ? habitos.join(", ") : "ninguno") + ". texto = el mismo nombre.\n" +
     "- sueno: lo que ha dormido. dormir y despertar en formato HH:mm de 24 h (acostarse a la 1 y media es 01:30; levantarse a las 8 menos cuarto es 07:45). texto = «Sueño».\n" +
-    "En gasto, ingreso, gym, tratamiento, habito y sueno, fecha = el día en que pasó: hoy si no dice nada, y nunca una fecha futura. " +
+    "En gasto, ingreso, " + (traspasos ? "traspaso, " : "") + "gym, tratamiento, habito y sueno, fecha = el día en que pasó: hoy si no dice nada, y nunca una fecha futura. " +
     "No inventes importes, minutos ni fechas que no estén en el texto (deja 0 o vacío). Si algo no encaja en ningún tipo, conviértelo en tarea.";
 }
 
@@ -5953,7 +5995,8 @@ function interpretarApunte(datos) {
   const rutinas = listaTextos(contexto.rutinas, 10, 60);
   const asignaturas = listaAsignaturasApunte(contexto.asignaturas);
   const tratamientos = moduloEncendido(null, "tratamientos") ? tratamientosActivos() : [];
-  const fuera = ["laser"].concat(tratamientos.length ? [] : ["tratamiento"]);
+  const traspasos = contexto.traspasos === true;
+  const fuera = ["laser"].concat(tratamientos.length ? [] : ["tratamiento"], traspasos ? [] : ["traspaso"]);
   const hoy = hoyMadrid();
   const esquema = {
     type: "OBJECT",
@@ -5968,6 +6011,8 @@ function interpretarApunte(datos) {
             importe: { type: "NUMBER" },
             categoria: { type: "STRING" },
             banco: { type: "STRING" },
+            desde: { type: "STRING" },
+            hacia: { type: "STRING" },
             fecha: { type: "STRING" },
             minutos: { type: "INTEGER" },
             habito: { type: "STRING" },
@@ -5986,7 +6031,7 @@ function interpretarApunte(datos) {
     },
     required: ["elementos"]
   };
-  const respuesta = llamarGeminiJSON(instruccionesApunte(hoy, habitos, listas, rutinas, asignaturas, tratamientos), frase, esquema, 2048);
+  const respuesta = llamarGeminiJSON(instruccionesApunte(hoy, habitos, listas, rutinas, asignaturas, tratamientos, traspasos), frase, esquema, 2048);
   if (!respuesta || !Array.isArray(respuesta.elementos)) return { ok: true, apunte_interpretado: true, ia: false, hoy: hoy, elementos: [] };
   const elementos = respuesta.elementos
     .map(el => {
@@ -6085,7 +6130,7 @@ function guardarApunte(datos) {
     const modulo = MODULO_APUNTE[el.tipo];
     if (modulo && !moduloEncendido(null, modulo)) return Object.assign(apagado(modulo), { tipo: el.tipo });
     try {
-      if (el.tipo === "gasto" || el.tipo === "ingreso") return apuntarMovimientoRapido(el, hoy, horaFiable ? registro : "");
+      if (el.tipo === "gasto" || el.tipo === "ingreso" || el.tipo === "traspaso") return apuntarMovimientoRapido(el, hoy, horaFiable ? registro : "");
       if (el.tipo === "tarea") return crearTareaApunte(el);
       if (el.tipo === "plan") return crearPlanApunte(el);
       if (el.tipo === "gym") return apuntarGymApunte(el);
@@ -6099,24 +6144,31 @@ function guardarApunte(datos) {
   return { ok: true, apunte_guardado: true, resultados: resultados };
 }
 
+function conceptoTraspaso(desde, hacia, nota) {
+  return ("Traspaso de " + desde + " a " + hacia + (nota ? " · " + nota : "")).substring(0, 140).trim();
+}
+
 function apuntarMovimientoRapido(el, hoy, registro) {
-  const concepto = textoSeguro(el.texto, 140);
+  const deTraspaso = el.tipo === "traspaso";
+  if (deTraspaso && (!el.desde || !el.hacia || el.desde === el.hacia)) return { ok: false, tipo: el.tipo, error: "Elige dos cuentas distintas" };
+  const concepto = textoSeguro(deTraspaso ? conceptoTraspaso(el.desde, el.hacia, el.texto) : el.texto, 140);
   if (!concepto) return { ok: false, tipo: el.tipo, error: "Falta el concepto" };
   if (!el.importe) return { ok: false, tipo: el.tipo, error: "Falta el importe" };
   const hora = el.hora_registro && registro && el.fecha === registro
     ? el.hora_registro
     : (el.fecha === hoy ? fechaMadrid(new Date(), "HH:mm") : "00:00");
-  const banco = el.banco || "Otro";
+  const ahorro = deTraspaso ? perfilActual().bancos.ahorro : "";
+  const banco = deTraspaso ? (ahorro && el.hacia === ahorro ? ahorro : el.desde) : el.banco || "Otro";
   return conBloqueo(() => {
     const hoja = hojaLibro(NOMBRE_HOJA);
     const filas = hoja.getDataRange().getValues();
     const clave = construirClaveDuplicado(el.fecha, el.importe, concepto);
-    for (let i = filas.length - 1; i >= 1; i--) {
+    for (let i = filas.length - 1; i >= 1 && !el.repetir; i--) {
       if (construirClaveDuplicado(formatearFechaCelda(filas[i][0]), importeCelda(filas[i][3]), filas[i][4]) === clave) {
-        return { ok: false, tipo: el.tipo, error: "Ya estaba apuntado ese mismo día" };
+        return { ok: false, tipo: el.tipo, repetido: true, error: "Ya estaba apuntado ese mismo día" };
       }
     }
-    let categoria = el.tipo === "ingreso" ? "Ingreso" : el.categoria;
+    let categoria = el.categoria;
     if (!categoria) {
       categoria = clasificarConHistorial(concepto, normalizarTexto(concepto), categoriasAprendidas(filas));
       if (!esGastoCategoria(categoria)) categoria = "Otros";
@@ -6129,11 +6181,12 @@ function apuntarMovimientoRapido(el, hoy, registro) {
       hoja.getRange(fila, COL_APARTADO).setValue(apartado);
       asegurarCabecera(hoja, COL_APARTADO);
     }
+    if (el.repetir) ponerRevisados(hoja, el.iguales.concat(id), true);
     return {
       ok: true,
       tipo: el.tipo,
       ref: { tipo: "movimiento", id: id },
-      dato: { fila: fila, id: id, fecha: el.fecha, hora: hora, banco: banco, importe: el.importe, concepto: concepto, categoria: categoria, revisado: false, ia: null, apartado: apartado }
+      dato: { fila: fila, id: id, fecha: el.fecha, hora: hora, banco: banco, importe: el.importe, concepto: concepto, categoria: categoria, revisado: el.repetir, ia: null, apartado: apartado }
     };
   });
 }
