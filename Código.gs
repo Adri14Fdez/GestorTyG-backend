@@ -1,4 +1,4 @@
-const VERSION_BACKEND = 28;
+const VERSION_BACKEND = 29;
 const DESPLIEGUE = "manual";
 const CLAVE_TOKEN = "TOKEN_SECRETO";
 const CLAVE_TOKEN_AVISOS = "TOKEN_AVISOS";
@@ -40,6 +40,7 @@ const MODELO_IA = "gemini-flash-lite-latest";
 const EJEMPLOS_IA = 8;
 const MAX_TAREAS_LISTA = 100;
 const MAX_NOTAS = 1000;
+const MAX_TITULO_TAREA = 300;
 const PREFIJO_COMERCIO = /(?:pagament acceptat(?: de [\d.,]+ ?(?:eur|€)?)? a|pago aceptado(?: de [\d.,]+ ?(?:eur|€)?)? en|compra(?: de)?(?: [\d.,]+ ?(?:eur|€)?)? en|pago con tarjeta(?: de [\d.,]+ ?(?:eur|€)?)? en|(?:has pagado|pagaste)(?: [\d.,]+ ?(?:eur|€)?)? en|pago en|cargo en|recibo de|bizum (?:a|de))\s+/;
 const GENERICO_COMERCIO = /\b(?:transferencia|traspas\w*|nomina|has recibido|has rebut|abono|devolucion|reembolso|ingreso)\b/;
 const RELLENO_COMERCIO = ["has", "pagado", "pagaste", "realizado", "realizada", "una", "un", "compra", "pago", "cargo", "recibo", "tarjeta", "con", "tu", "en", "de", "del", "la", "el", "los", "las", "eur", "euros", "ref", "referencia", "operacion", "aprobada", "autorizada", "bbva", "trade", "republic", "wallet", "bizum", "recibido", "recibida", "enviado", "enviada", "sl", "slu", "sa", "sau", "es", "esp"];
@@ -295,6 +296,7 @@ const CLAVE_VERSION_TAREAS = "tareas_version";
 const SEGUNDOS_CACHE_TAREAS = 180;
 const SEGUNDOS_VERSION_TAREAS = 21600;
 const URL_TASKS = "https://tasks.googleapis.com/tasks/v1/";
+const URL_EVENTO = "https://calendar.google.com/calendar/event?eid=";
 const CLAVE_CACHE_LIBRO = "libro_info";
 const SEGUNDOS_CACHE_LIBRO = 3600;
 const ZONA = "Europe/Madrid";
@@ -302,7 +304,7 @@ const VERSION_PERF = 5;
 const BLOQUES_HUELLA = ["categorias", "gastos", "compartidos", "devoluciones", "tareas", "correos", "correos_info", "listas_tareas", "clases", "presupuesto", "gym", "habitos", "salud", "trabajo", "planes", "tratamientos", "regla", "sincronizacion", "perfil"];
 const MODULO_BLOQUE = { gastos: "gastos", compartidos: "gastos", devoluciones: "gastos", tareas: "tareas", listas_tareas: "tareas", correos: "correos", correos_info: "correos", clases: "clases", gym: "gym", habitos: "habitos", salud: "salud", trabajo: "trabajo", planes: "planes", tratamientos: "tratamientos", regla: "regla" };
 const MODULO_HOJA = { Gastos: "gastos", Compartidos: "gastos", Devoluciones: "gastos", Gym: "gym", Habitos: "habitos", Salud: "salud", Tratamientos: "tratamientos", Correos: "correos", Regla: "regla" };
-const MODULO_ACCION = { probar_aviso: "gastos", importar_lote: "gastos", editar_movimiento: "gastos", eliminar_movimiento: "gastos", compartir_gasto: "compartidos", asignar_bizum: "compartidos", reembolsar: "gastos", completar_tarea: "tareas", marcar_revisado: "gastos", confirmar_nomina: "gastos", historico_gastos: "gastos", apuntar_gym: "gym", apuntar_gym_texto: "gym", eliminar_gym: "gym", marcar_habito: "habitos", editar_habitos: "habitos", apuntar_sueno: "salud", apuntar_tratamiento: "tratamientos", eliminar_tratamiento: "tratamientos", leer_correo: "correos", corregir_correo: "correos", tarea_correo: "correos", guardar_intereses_correo: "correos", guardar_regla: "regla", ajustar_regla: "regla", leer_regla: "regla", contexto_regla: "regla", probar_aviso_regla: "regla", compartir_regla: "regla", cambiar_pareja: "regla" };
+const MODULO_ACCION = { probar_aviso: "gastos", importar_lote: "gastos", editar_movimiento: "gastos", eliminar_movimiento: "gastos", compartir_gasto: "compartidos", asignar_bizum: "compartidos", reembolsar: "gastos", completar_tarea: "tareas", editar_tarea: "tareas", eliminar_tarea: "tareas", marcar_revisado: "gastos", confirmar_nomina: "gastos", historico_gastos: "gastos", apuntar_gym: "gym", apuntar_gym_texto: "gym", eliminar_gym: "gym", marcar_habito: "habitos", editar_habitos: "habitos", apuntar_sueno: "salud", apuntar_tratamiento: "tratamientos", eliminar_tratamiento: "tratamientos", leer_correo: "correos", corregir_correo: "correos", tarea_correo: "correos", guardar_intereses_correo: "correos", guardar_regla: "regla", ajustar_regla: "regla", leer_regla: "regla", contexto_regla: "regla", probar_aviso_regla: "regla", compartir_regla: "regla", cambiar_pareja: "regla" };
 const CAMPOS_SIN_GASTOS = ["gym_plan"];
 const MODULO_APUNTE = { gasto: "gastos", ingreso: "gastos", traspaso: "gastos", tarea: "tareas", plan: "planes", gym: "gym", laser: "tratamientos", tratamiento: "tratamientos", habito: "habitos", sueno: "salud" };
 const MIN_CARACTERES_OMITIR = 200;
@@ -364,6 +366,8 @@ const ACCIONES = {
   restaurar_copia: restaurarCopia,
   estado_sincronizacion: () => consultarSincronizacion(),
   completar_tarea: datos => luego(completarTarea(datos), invalidarTareas),
+  editar_tarea: datos => luego(editarTarea(datos), invalidarTareas),
+  eliminar_tarea: datos => luego(eliminarTarea(datos), invalidarTareas),
   apuntar_gym: apuntarGym,
   apuntar_gym_texto: apuntarGymTexto,
   eliminar_gym: eliminarGym,
@@ -1207,6 +1211,79 @@ function completarTarea(datos) {
   } catch (err) {
     return { ok: false, error: "Google Tasks no aceptó el cambio: " + err.message };
   }
+}
+
+function cambioTarea(datos) {
+  const cambio = {};
+  if (datos.titulo !== undefined) {
+    cambio.title = textoLimpio(datos.titulo, MAX_TITULO_TAREA);
+    if (!cambio.title) return { error: "La tarea necesita un título" };
+  }
+  if (datos.notas !== undefined) {
+    cambio.notes = String(datos.notas == null ? "" : datos.notas).replace(/\r\n?/g, "\n").trim();
+    if (cambio.notes.length >= MAX_NOTAS) return { error: "Las notas son demasiado largas" };
+  }
+  if (datos.fecha !== undefined) {
+    const fecha = String(datos.fecha || "").trim();
+    if (fecha && !esFechaValida(fecha)) return { error: "Fecha no válida" };
+    cambio.due = fecha ? fecha + "T00:00:00.000Z" : null;
+  }
+  return { cambio: cambio };
+}
+
+function editarTarea(datos) {
+  const listaId = String(datos.lista_id || "").trim();
+  const tareaId = String(datos.id_tarea || "").trim();
+  const destino = String(datos.lista_nueva || "").trim();
+  if (!listaId || !tareaId) return { ok: false, error: "Falta la tarea o la lista" };
+  const r = cambioTarea(datos);
+  if (r.error) return { ok: false, error: r.error };
+  const cambiaTexto = Object.keys(r.cambio).length > 0;
+  const cambiaLista = !!destino && destino !== listaId;
+  if (!cambiaTexto && !cambiaLista) return { ok: false, error: "No hay nada que cambiar" };
+  let tarea = null;
+  let errorLista = "";
+  try {
+    if (cambiaTexto) tarea = Tasks.Tasks.patch(r.cambio, listaId, tareaId);
+    if (cambiaLista) {
+      try {
+        tarea = Tasks.Tasks.move(listaId, tareaId, { destinationTasklist: destino });
+      } catch (err) {
+        if (!cambiaTexto) throw err;
+        errorLista = mensajeError(err);
+      }
+    }
+  } catch (err) {
+    return { ok: false, error: "Google Tasks no aceptó el cambio: " + mensajeError(err) };
+  }
+  const listaFinal = cambiaLista && !errorLista ? destino : listaId;
+  let nombreLista = "";
+  try { nombreLista = Tasks.Tasklists.get(listaFinal).title; } catch (err) {}
+  return {
+    ok: true,
+    tarea_editada: true,
+    error_lista: errorLista,
+    tarea: {
+      id: tarea.id || tareaId,
+      lista_id: listaFinal,
+      lista: nombreLista,
+      titulo: tarea.title || "",
+      notas: String(tarea.notes || "").substring(0, MAX_NOTAS),
+      vencimiento: tarea.due || null
+    }
+  };
+}
+
+function eliminarTarea(datos) {
+  const listaId = String(datos.lista_id || "").trim();
+  const tareaId = String(datos.id_tarea || "").trim();
+  if (!listaId || !tareaId) return { ok: false, error: "Falta la tarea o la lista" };
+  try {
+    Tasks.Tasks.remove(listaId, tareaId);
+  } catch (err) {
+    if (!/not found/i.test(mensajeError(err))) return { ok: false, error: "Google Tasks no pudo eliminarla: " + mensajeError(err) };
+  }
+  return { ok: true, tarea_eliminada: true, id_tarea: tareaId };
 }
 
 function leerTareas() {
@@ -4463,7 +4540,7 @@ function leerPlanes() {
       if (ev.getMyStatus() === CalendarApp.GuestStatus.NO) return false;
     } catch (err) {}
     return true;
-  });
+  }, true);
 }
 
 function leerCalendario(nombre, dias) {
@@ -4472,7 +4549,18 @@ function leerCalendario(nombre, dias) {
   return leerEventosCalendario(calendario, nombre, dias, null);
 }
 
-function leerEventosCalendario(calendario, nombre, dias, filtro) {
+function enlaceEvento(ev, calendarioId) {
+  const id = String(ev.getId() || "");
+  if (!/@google\.com$/.test(id) || !calendarioId) return "";
+  try {
+    if (ev.isRecurringEvent()) return "";
+  } catch (err) {
+    return "";
+  }
+  return URL_EVENTO + Utilities.base64Encode(id.replace(/@google\.com$/, "") + " " + calendarioId).replace(/=+$/, "");
+}
+
+function leerEventosCalendario(calendario, nombre, dias, filtro, conEnlace) {
   if (!calendario) return { calendario: nombre, encontrado: false, eventos: [] };
   const inicio = new Date();
   inicio.setHours(0, 0, 0, 0);
@@ -4480,10 +4568,11 @@ function leerEventosCalendario(calendario, nombre, dias, filtro) {
   const fin = new Date(inicio.getTime());
   fin.setDate(fin.getDate() + dias);
   const formato = (d) => fechaMadrid(d, "yyyy-MM-dd'T'HH:mm");
+  const calendarioId = conEnlace ? String(calendario.getId() || "") : "";
   const eventos = calendario.getEvents(inicio, fin).filter(ev => !filtro || filtro(ev)).map(ev => {
     const todoElDia = ev.isAllDayEvent();
     const finEvento = todoElDia ? new Date(ev.getAllDayEndDate().getTime() - 1) : ev.getEndTime();
-    return {
+    const evento = {
       id: ev.getId() + "|" + formato(ev.getStartTime()),
       titulo: String(ev.getTitle() || "").trim().substring(0, 120),
       ubicacion: String(ev.getLocation() || "").trim().substring(0, 120),
@@ -4491,6 +4580,8 @@ function leerEventosCalendario(calendario, nombre, dias, filtro) {
       fin: formato(finEvento),
       todo_el_dia: todoElDia
     };
+    if (conEnlace) evento.enlace = enlaceEvento(ev, calendarioId);
+    return evento;
   });
   return { calendario: nombre, encontrado: true, eventos: eventos };
 }
@@ -6264,7 +6355,8 @@ function crearPlanApunte(el) {
       ubicacion: el.lugar || "",
       inicio: formato(inicioEvento),
       fin: formato(finEvento),
-      todo_el_dia: todoElDia
+      todo_el_dia: todoElDia,
+      enlace: enlaceEvento(ev, String(calendario.getId() || ""))
     }
   };
 }
