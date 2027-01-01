@@ -1,4 +1,4 @@
-const VERSION_BACKEND = 34;
+const VERSION_BACKEND = 35;
 const DESPLIEGUE = "manual";
 const CLAVE_TOKEN = "TOKEN_SECRETO";
 const CLAVE_TOKEN_AVISOS = "TOKEN_AVISOS";
@@ -347,7 +347,7 @@ const CLAVE_CACHE_ACTIVADORES = "activadores";
 const SEGUNDOS_CACHE_ACTIVADORES = 3600;
 const ACTIVADORES = { pasos: "sincronizarPasos", correos: "clasificarCorreos", regla: "avisarRegla", copia: "copiarHojas" };
 const MODULO_ACTIVADOR = { pasos: "salud", correos: "correos", regla: "regla" };
-const ERROR_INICIALIZAR = "Este backend ya está configurado. Conéctate con su token o desde «Conectar otro dispositivo» en un aparato que ya lo use";
+const ERROR_INICIALIZAR = "Esta copia ya tiene su clave de acceso. Escríbela o usa «Conectar otro dispositivo» en un aparato que ya esté conectado";
 const ERROR_JSON = "El contenido no es un JSON válido";
 const CLAVES_SECRETAS = [CLAVE_TOKEN, CLAVE_TOKEN_AVISOS, "GEMINI_API_KEY", "HEALTH_CLIENT_ID", "HEALTH_CLIENT_SECRET", "HEALTH_REFRESH_TOKEN"];
 const ACCIONES = {
@@ -1079,15 +1079,22 @@ function tokenAvisos(datos) {
   });
 }
 
+function tokenUsado(token) {
+  const huella = huellaToken(token);
+  return token === propiedadToken(CLAVE_TOKEN_AVISOS)
+    || [CLAVE_AVISOS_PREVIOS, CLAVE_TOKENS_RETIRADOS].some(clave => huellasTokens(clave).indexOf(huella) >= 0);
+}
+
+function tokenInicial(propuesto) {
+  return typeof propuesto === "string" && TOKEN_NUEVO_VALIDO.test(propuesto) && !tokenUsado(propuesto) ? propuesto : generarToken();
+}
+
 function cambiarToken(datos) {
   const nuevo = datos.nuevo;
   if (typeof nuevo !== "string" || !TOKEN_NUEVO_VALIDO.test(nuevo)) return { ok: false, error: "El token nuevo no es válido" };
   return conBloqueo(() => {
     if (!tokenValido(datos.token)) return rechazoToken("Token inválido", datos.token, "");
-    const huella = huellaToken(nuevo);
-    const usado = nuevo === datos.token || nuevo === propiedadToken(CLAVE_TOKEN_AVISOS)
-      || [CLAVE_AVISOS_PREVIOS, CLAVE_TOKENS_RETIRADOS].some(clave => huellasTokens(clave).indexOf(huella) >= 0);
-    if (usado) return { ok: false, error: "El token nuevo ya se ha usado antes" };
+    if (nuevo === datos.token || tokenUsado(nuevo)) return { ok: false, error: "El token nuevo ya se ha usado antes" };
     apuntarHuellaToken(CLAVE_TOKENS_RETIRADOS, datos.token);
     if (datos.anular_avisos === true) renovarTokenAvisos();
     else {
@@ -1149,7 +1156,7 @@ function inicializar(datos) {
     const filas = valoresHoja(NOMBRE_HOJA) || [];
     const configurado = filasConDatos(filas).length > 0 || (habiaConfig && perfilEditado(config.perfil));
     const creadas = prepararHojas(configurado ? activos : modulosIniciales());
-    const token = nuevo ? generarToken() : "";
+    const token = nuevo ? tokenInicial(datos && datos.token) : "";
     if (nuevo) propiedades.setProperty(CLAVE_TOKEN, token);
     const respuesta = {
       ok: true,
