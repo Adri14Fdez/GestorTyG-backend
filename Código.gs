@@ -1,4 +1,4 @@
-const VERSION_BACKEND = 35;
+const VERSION_BACKEND = 36;
 const DESPLIEGUE = "manual";
 const CLAVE_TOKEN = "TOKEN_SECRETO";
 const CLAVE_TOKEN_AVISOS = "TOKEN_AVISOS";
@@ -87,7 +87,9 @@ const MAX_TEXTO_APUNTE = 1500;
 const MAX_IMPORTE_APUNTE = 100000;
 const BANCOS_FIJOS_APUNTE = ["Efectivo", "Otro"];
 const ORIGEN_APUNTE = "Apuntar";
-const ACCIONES_ENVIO = ["guardar_apunte", "completar_tarea", "marcar_habito", "marcar_revisado", "leer_correo", "confirmar_nomina", "guardar_regla", "completar_proposito"];
+const ACCIONES_ENVIO = ["guardar_apunte", "completar_tarea", "marcar_habito", "marcar_revisado", "leer_correo", "confirmar_nomina", "guardar_regla", "completar_proposito",
+  "importar_lote", "editar_movimiento", "eliminar_movimiento", "compartir_gasto", "asignar_bizum", "reembolsar", "deshacer_apunte", "editar_tarea", "eliminar_tarea", "tarea_correo",
+  "apuntar_tratamiento", "eliminar_tratamiento", "eliminar_gym", "guardar_proposito", "eliminar_proposito"];
 const CLAVE_ENVIOS = "ENVIOS_RECIENTES";
 const MAX_ENVIOS = 150;
 const SEGUNDOS_ENVIO_CURSO = 120;
@@ -356,7 +358,7 @@ const ACCIONES = {
   guardar_perfil: guardarPerfil,
   instalar_activadores: () => instalarActivadores(),
   importar_lote: datos => procesarImportacionLote(datos.movimientos),
-  editar_movimiento: modificarMovimiento,
+  editar_movimiento: editarMovimiento,
   eliminar_movimiento: modificarMovimiento,
   compartir_gasto: compartirGasto,
   asignar_bizum: asignarBizum,
@@ -1541,6 +1543,15 @@ function procesarImportacionLote(movimientos) {
     ponerRevisados(hoja, distintos, true);
 
     return { ok: true, importados: nuevasFilas.length, omitidos: omitidos, ids: ids };
+  });
+}
+
+function editarMovimiento(datos) {
+  return conBloqueo(() => {
+    const resultado = modificarMovimiento(datos);
+    if (!resultado.ok || !Array.isArray(datos.partes)) return resultado;
+    const reparto = compartirGasto({ id_gasto: datos.id_gasto, partes: datos.partes });
+    return Object.assign(resultado, reparto.ok ? { partes: reparto.partes } : { error_partes: reparto.error });
   });
 }
 
