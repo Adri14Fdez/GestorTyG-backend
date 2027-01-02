@@ -1,4 +1,4 @@
-const VERSION_BACKEND = 38;
+const VERSION_BACKEND = 39;
 const DESPLIEGUE = "manual";
 const CLAVE_TOKEN = "TOKEN_SECRETO";
 const CLAVE_TOKEN_AVISOS = "TOKEN_AVISOS";
@@ -89,7 +89,7 @@ const BANCOS_FIJOS_APUNTE = ["Efectivo", "Otro"];
 const ORIGEN_APUNTE = "Apuntar";
 const ACCIONES_ENVIO = ["guardar_apunte", "completar_tarea", "marcar_habito", "marcar_revisado", "leer_correo", "confirmar_nomina", "guardar_regla", "completar_proposito",
   "importar_lote", "editar_movimiento", "eliminar_movimiento", "compartir_gasto", "asignar_bizum", "reembolsar", "deshacer_apunte", "editar_tarea", "eliminar_tarea", "tarea_correo",
-  "apuntar_tratamiento", "eliminar_tratamiento", "eliminar_gym", "guardar_proposito", "eliminar_proposito"];
+  "apuntar_tratamiento", "eliminar_tratamiento", "eliminar_gym", "guardar_proposito", "eliminar_proposito", "guardar_turnos"];
 const CLAVE_ENVIOS = "ENVIOS_RECIENTES";
 const MAX_ENVIOS = 150;
 const SEGUNDOS_ENVIO_CURSO = 120;
@@ -261,6 +261,12 @@ const CALENDARIO_TRABAJO = "Trabajo";
 const DIAS_TRABAJO = 84;
 const CLAVE_CACHE_TRABAJO = "trabajo";
 const SEGUNDOS_CACHE_TRABAJO = 1800;
+const CLAVE_TURNOS_HASTA = "TURNOS_HASTA";
+const ETIQUETA_TURNO = "gestortyg";
+const ORIGEN_TURNO = "nexo";
+const MAX_TURNOS = 400;
+const MAX_DIAS_TURNOS = 370;
+const DIAS_LUGAR_TURNOS = 120;
 const CALENDARIO_PLANES = "Principal";
 const DIAS_PLANES = 63;
 const CLAVE_CACHE_PLANES = "planes_v3";
@@ -313,7 +319,7 @@ const VERSION_PERF = 5;
 const BLOQUES_HUELLA = ["categorias", "gastos", "compartidos", "devoluciones", "tareas", "correos", "correos_info", "listas_tareas", "clases", "presupuesto", "gym", "habitos", "salud", "trabajo", "planes", "tratamientos", "regla", "propositos", "sincronizacion", "perfil"];
 const MODULO_BLOQUE = { gastos: "gastos", compartidos: "gastos", devoluciones: "gastos", tareas: "tareas", listas_tareas: "tareas", correos: "correos", correos_info: "correos", clases: "clases", gym: "gym", habitos: "habitos", salud: "salud", trabajo: "trabajo", planes: "planes", tratamientos: "tratamientos", regla: "regla", propositos: "propositos" };
 const MODULO_HOJA = { Gastos: "gastos", Compartidos: "gastos", Devoluciones: "gastos", Gym: "gym", Habitos: "habitos", Salud: "salud", Tratamientos: "tratamientos", Correos: "correos", Regla: "regla", Propositos: "propositos" };
-const MODULO_ACCION = { probar_aviso: "gastos", importar_lote: "gastos", editar_movimiento: "gastos", eliminar_movimiento: "gastos", compartir_gasto: "compartidos", asignar_bizum: "compartidos", reembolsar: "gastos", completar_tarea: "tareas", editar_tarea: "tareas", eliminar_tarea: "tareas", marcar_revisado: "gastos", confirmar_nomina: "gastos", historico_gastos: "gastos", apuntar_gym: "gym", apuntar_gym_texto: "gym", eliminar_gym: "gym", marcar_habito: "habitos", editar_habitos: "habitos", apuntar_sueno: "salud", apuntar_tratamiento: "tratamientos", eliminar_tratamiento: "tratamientos", leer_correo: "correos", corregir_correo: "correos", tarea_correo: "correos", guardar_intereses_correo: "correos", guardar_regla: "regla", ajustar_regla: "regla", leer_regla: "regla", contexto_regla: "regla", probar_aviso_regla: "regla", compartir_regla: "regla", cambiar_pareja: "regla", guardar_proposito: "propositos", eliminar_proposito: "propositos", completar_proposito: "propositos" };
+const MODULO_ACCION = { probar_aviso: "gastos", importar_lote: "gastos", editar_movimiento: "gastos", eliminar_movimiento: "gastos", compartir_gasto: "compartidos", asignar_bizum: "compartidos", reembolsar: "gastos", completar_tarea: "tareas", editar_tarea: "tareas", eliminar_tarea: "tareas", marcar_revisado: "gastos", confirmar_nomina: "gastos", historico_gastos: "gastos", apuntar_gym: "gym", apuntar_gym_texto: "gym", eliminar_gym: "gym", marcar_habito: "habitos", editar_habitos: "habitos", apuntar_sueno: "salud", apuntar_tratamiento: "tratamientos", eliminar_tratamiento: "tratamientos", leer_correo: "correos", corregir_correo: "correos", tarea_correo: "correos", guardar_intereses_correo: "correos", guardar_regla: "regla", ajustar_regla: "regla", leer_regla: "regla", contexto_regla: "regla", probar_aviso_regla: "regla", compartir_regla: "regla", cambiar_pareja: "regla", guardar_proposito: "propositos", eliminar_proposito: "propositos", completar_proposito: "propositos", leer_turnos: "trabajo", guardar_turnos: "trabajo" };
 const CAMPOS_SIN_GASTOS = ["gym_plan"];
 const MODULO_APUNTE = { gasto: "gastos", ingreso: "gastos", traspaso: "gastos", tarea: "tareas", plan: "planes", gym: "gym", laser: "tratamientos", tratamiento: "tratamientos", habito: "habitos", sueno: "salud" };
 const MIN_CARACTERES_OMITIR = 200;
@@ -407,7 +413,9 @@ const ACCIONES = {
   dejar_pareja: () => dejarPareja(),
   guardar_proposito: guardarProposito,
   eliminar_proposito: eliminarProposito,
-  completar_proposito: completarProposito
+  completar_proposito: completarProposito,
+  leer_turnos: leerTurnos,
+  guardar_turnos: guardarTurnos
 };
 let PERF = null;
 let FRESCO = false;
@@ -4643,7 +4651,160 @@ function leerAsignaturas() {
 }
 
 function leerTrabajo() {
-  return leerCalendario(perfilActual().trabajo.calendario, DIAS_TRABAJO);
+  const c = calendarioTrabajo();
+  const datos = leerEventosCalendario(c.leer, c.nombre, DIAS_TRABAJO, null);
+  datos.importado_hasta = propiedadScript(CLAVE_TURNOS_HASTA) || "";
+  return datos;
+}
+
+function calendarioTrabajo() {
+  const nombre = perfilActual().trabajo.calendario || CALENDARIO_TRABAJO;
+  const lista = CalendarApp.getCalendarsByName(nombre);
+  const propio = lista.filter(c => c.isOwnedByMe())[0] || null;
+  return { nombre: nombre, leer: propio || lista[0] || null, propio: propio };
+}
+
+function conCalendario(funcion) {
+  try {
+    return funcion();
+  } catch (err) {
+    if (FALTA_PERMISO.test(mensajeError(err))) return { ok: false, sin_permiso: true, error: "Falta aceptar el permiso de Google Calendar" };
+    throw err;
+  }
+}
+
+function datosTurno(ev) {
+  const formato = (d) => fechaMadrid(d, "yyyy-MM-dd'T'HH:mm");
+  const todoElDia = ev.isAllDayEvent();
+  return {
+    id: ev.getId() + "|" + formato(ev.getStartTime()),
+    titulo: textoPerfil(ev.getTitle(), 120),
+    ubicacion: textoPerfil(ev.getLocation(), 120),
+    inicio: formato(todoElDia ? ev.getAllDayStartDate() : ev.getStartTime()),
+    fin: formato(todoElDia ? new Date(ev.getAllDayEndDate().getTime() - 1) : ev.getEndTime()),
+    todo_el_dia: todoElDia,
+    importado: ev.getTag(ETIQUETA_TURNO) === ORIGEN_TURNO
+  };
+}
+
+function eventosEntre(calendario, desde, hasta) {
+  return calendario.getEvents(fechaHoraMadrid(desde, "00:00"), fechaHoraMadrid(sumarDiasFecha(hasta, 1), "00:00"));
+}
+
+function leerTurnos(datos) {
+  const desde = String(datos.desde || "");
+  const hasta = String(datos.hasta || "");
+  if (!esFechaValida(desde) || !esFechaValida(hasta) || hasta < desde || hasta > sumarDiasFecha(desde, MAX_DIAS_TURNOS)) return { ok: false, error: "Fechas no válidas" };
+  return conCalendario(() => {
+    const c = calendarioTrabajo();
+    if (!c.propio) return { ok: true, calendario: c.nombre, encontrado: false, eventos: [], lugar: "" };
+    const todos = eventosEntre(c.propio, sumarDiasFecha(desde, -DIAS_LUGAR_TURNOS), hasta);
+    const lugares = todos.map(ev => textoPerfil(ev.getLocation(), 120)).filter(Boolean);
+    const inicio = fechaHoraMadrid(desde, "00:00");
+    return {
+      ok: true,
+      calendario: c.nombre,
+      encontrado: true,
+      eventos: todos.filter(ev => ev.getEndTime() > inicio).map(datosTurno),
+      lugar: lugares.length ? lugares[lugares.length - 1] : ""
+    };
+  });
+}
+
+function limpiarTurno(bruto) {
+  const t = objetoDe(bruto);
+  const fecha = String(t.fecha || "");
+  const titulo = textoPerfil(t.titulo, 120);
+  if (!esFechaValida(fecha) || !titulo) return null;
+  const turno = { fecha: fecha, titulo: titulo, inicio: "", fin: "", lugar: textoPerfil(t.lugar, 120), notas: String(t.notas || "").substring(0, 1000), importado: t.importado !== false };
+  if (!t.inicio && !t.fin) return turno;
+  if (!esHoraValida(t.inicio) || !esHoraValida(t.fin)) return null;
+  turno.inicio = t.inicio;
+  turno.fin = t.fin;
+  return turno;
+}
+
+function crearTurno(calendario, t) {
+  const opciones = {};
+  if (t.lugar) opciones.location = t.lugar;
+  if (t.notas) opciones.description = t.notas;
+  let ev;
+  if (t.inicio) {
+    const finDia = t.fin > t.inicio ? t.fecha : sumarDiasFecha(t.fecha, 1);
+    ev = calendario.createEvent(t.titulo, fechaHoraMadrid(t.fecha, t.inicio), fechaHoraMadrid(finDia, t.fin), opciones);
+  } else {
+    ev = calendario.createAllDayEvent(t.titulo, fechaHoraMadrid(t.fecha, "12:00"), opciones);
+  }
+  return ev;
+}
+
+function turnoParaRehacer(ev, d) {
+  return {
+    fecha: d.inicio.substring(0, 10),
+    titulo: d.titulo || "Turno",
+    inicio: d.todo_el_dia ? "" : d.inicio.substring(11),
+    fin: d.todo_el_dia ? "" : d.fin.substring(11),
+    lugar: d.ubicacion,
+    notas: String(ev.getDescription() || ""),
+    importado: d.importado
+  };
+}
+
+function guardarTurnos(datos) {
+  const crear = listaDe(datos.crear).map(limpiarTurno);
+  const quitar = listaDe(datos.quitar).map(id => String(id || ""));
+  const hasta = datos.hasta === undefined ? null : String(datos.hasta || "");
+  if (crear.indexOf(null) >= 0 || crear.length + quitar.length > MAX_TURNOS || (hasta && !esFechaValida(hasta))) return { ok: false, error: "Los turnos no son válidos" };
+  const fechas = crear.map(t => t.fecha).concat(quitar.map(id => id.substring(id.lastIndexOf("|") + 1).substring(0, 10))).sort();
+  if (!fechas.every(esFechaValida) || (fechas.length && fechas[fechas.length - 1] > sumarDiasFecha(fechas[0], MAX_DIAS_TURNOS))) return { ok: false, error: "Los turnos no son válidos" };
+  return conCalendario(() => conBloqueo(() => {
+    const c = calendarioTrabajo();
+    const nuevo = !c.propio && crear.length > 0;
+    const calendario = c.propio || (nuevo ? CalendarApp.createCalendar(c.nombre, { timeZone: ZONA }) : null);
+    const previos = calendario && !nuevo && fechas.length ? eventosEntre(calendario, fechas[0], fechas[fechas.length - 1]).map(ev => ({ ev: ev, dato: datosTurno(ev) })) : [];
+    const sobran = previos.filter(p => quitar.indexOf(p.dato.id) >= 0 && (!p.dato.todo_el_dia || p.dato.inicio.substring(0, 10) === p.dato.fin.substring(0, 10)));
+    const quedan = previos.filter(p => sobran.indexOf(p) < 0).map(p => turnoParaRehacer(p.ev, p.dato));
+    const faltan = crear.filter(t => !quedan.some(q => q.fecha === t.fecha && q.inicio === t.inicio && q.fin === t.fin && (t.inicio || q.titulo === t.titulo)));
+    const creados = [];
+    try {
+      faltan.forEach(t => {
+        const ev = crearTurno(calendario, t);
+        creados.push(ev);
+        if (t.importado) ev.setTag(ETIQUETA_TURNO, ORIGEN_TURNO);
+      });
+    } catch (err) {
+      creados.forEach(ev => {
+        try { ev.deleteEvent(); } catch (otro) {}
+      });
+      throw err;
+    }
+    const quitados = [];
+    let sinQuitar = 0;
+    sobran.forEach(p => {
+      const copia = turnoParaRehacer(p.ev, p.dato);
+      try {
+        p.ev.deleteEvent();
+        quitados.push(copia);
+      } catch (err) {
+        sinQuitar++;
+      }
+    });
+    const hastaPrevio = propiedadScript(CLAVE_TURNOS_HASTA) || "";
+    if (hasta) guardarPropiedad(CLAVE_TURNOS_HASTA, hasta);
+    else if (hasta === "") borrarPropiedad(CLAVE_TURNOS_HASTA);
+    olvidarCache(CLAVE_CACHE_TRABAJO);
+    return {
+      ok: true,
+      turnos_guardados: true,
+      calendario: c.nombre,
+      calendario_nuevo: nuevo,
+      creados: creados.map(ev => datosTurno(ev).id),
+      quitados: quitados,
+      sin_quitar: sinQuitar,
+      hasta_previo: hastaPrevio,
+      trabajo: leerTrabajoCache()
+    };
+  }));
 }
 
 function calendarioPlanes() {
