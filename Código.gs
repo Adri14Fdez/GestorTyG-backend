@@ -1,4 +1,4 @@
-const VERSION_BACKEND = 37;
+const VERSION_BACKEND = 38;
 const DESPLIEGUE = "manual";
 const CLAVE_TOKEN = "TOKEN_SECRETO";
 const CLAVE_TOKEN_AVISOS = "TOKEN_AVISOS";
@@ -264,6 +264,7 @@ const SEGUNDOS_CACHE_TRABAJO = 1800;
 const CALENDARIO_PLANES = "Principal";
 const DIAS_PLANES = 63;
 const CLAVE_CACHE_PLANES = "planes_v3";
+const FALTA_PERMISO = /auth\/calendar|permission|permiso/i;
 const SEGUNDOS_CACHE_PLANES = 1800;
 const HORAS_PLAN_DEFECTO = 2;
 const HOJA_CORREOS = "Correos";
@@ -4645,10 +4646,13 @@ function leerTrabajo() {
   return leerCalendario(perfilActual().trabajo.calendario, DIAS_TRABAJO);
 }
 
-function leerPlanes() {
+function calendarioPlanes() {
   const nombre = perfilActual().planes.calendario;
-  const calendario = nombre ? CalendarApp.getCalendarsByName(nombre)[0] : CalendarApp.getDefaultCalendar();
-  return leerEventosCalendario(calendario, nombre || CALENDARIO_PLANES, DIAS_PLANES, ev => {
+  return nombre ? CalendarApp.getCalendarsByName(nombre)[0] : CalendarApp.getDefaultCalendar();
+}
+
+function leerPlanes() {
+  return leerEventosCalendario(calendarioPlanes(), perfilActual().planes.calendario || CALENDARIO_PLANES, DIAS_PLANES, ev => {
     try {
       if (ev.getMyStatus() === CalendarApp.GuestStatus.NO) return false;
     } catch (err) {}
@@ -6472,6 +6476,7 @@ function guardarApunte(datos) {
       if (el.tipo === "habito") return apuntarHabitoApunte(el);
       return apuntarSuenoApunte(el);
     } catch (err) {
+      if (el.tipo === "plan" && FALTA_PERMISO.test(mensajeError(err))) return { ok: false, tipo: el.tipo, sin_permiso: true, error: "Falta aceptar el permiso de Google Calendar" };
       return { ok: false, tipo: el.tipo, error: mensajeError(err) };
     }
   });
@@ -6561,7 +6566,8 @@ function crearPlanApunte(el) {
   const titulo = textoSeguro(el.texto, 140);
   if (!titulo) return { ok: false, tipo: "plan", error: "El plan necesita un nombre" };
   if (!esFechaValida(el.fecha)) return { ok: false, tipo: "plan", error: "Fecha no válida" };
-  const calendario = CalendarApp.getDefaultCalendar();
+  const calendario = calendarioPlanes();
+  if (!calendario) return { ok: false, tipo: "plan", error: "No se encuentra tu calendario de planes: revísalo en Ajustes" };
   const opciones = el.lugar ? { location: el.lugar } : {};
   let ev;
   if (el.hora) {
@@ -6666,7 +6672,9 @@ function deshacerRefApunte(ref) {
   }
   if (tipo === "plan") {
     if (!id) return { ok: false, error: "Falta el plan" };
-    const ev = CalendarApp.getDefaultCalendar().getEventById(id);
+    const calendario = calendarioPlanes();
+    if (!calendario) return { ok: false, error: "No se encuentra tu calendario de planes" };
+    const ev = calendario.getEventById(id);
     if (ev) ev.deleteEvent();
     return { ok: true };
   }
